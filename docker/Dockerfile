@@ -13,7 +13,9 @@
 #   via `tagarela speak` which calls localhost:5111.
 # =============================================================================
 
-FROM pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+# CUDA 12.8 base: required for Blackwell (sm_120, e.g. RTX 50-series). Older
+# cuda12.4 images ship a torch that cannot launch kernels on sm_120 GPUs.
+FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime
 
 # ---------------------------------------------------------------------------
 # System dependency: espeak-ng is required by Kokoro for phonemization.

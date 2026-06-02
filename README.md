@@ -56,7 +56,9 @@ pip install tagarela-tts
 Run the backend in a container while keeping the client on your host for audio
 and clipboard access.
 
-**Requirements**: `nvidia-container-toolkit` must be installed on the host.
+**Requirements**: `nvidia-container-toolkit` must be installed on the host. The
+image is built on CUDA 12.8 (for Blackwell / RTX 50-series support), so the host
+NVIDIA driver must support CUDA 12.8 or newer.
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d
