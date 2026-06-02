@@ -12,12 +12,13 @@ def test_python_version_check_ok_on_current_interpreter():
 
 
 def test_server_deps_fail_and_run_doctor_nonzero(tmp_settings):
-    checks = collect_checks(tmp_settings)
-    server_check = next(c for c in checks if c.name == "server deps")
-    assert server_check.ok is False
+    with patch("tagarela.client.doctor.importlib.util.find_spec", return_value=None):
+        checks = collect_checks(tmp_settings)
+        server_check = next(c for c in checks if c.name == "server deps")
+        assert server_check.ok is False
 
-    result = run_doctor(tmp_settings)
-    assert result != 0
+        result = run_doctor(tmp_settings)
+        assert result != 0
 
 
 def test_render_includes_fail_and_hint_text():

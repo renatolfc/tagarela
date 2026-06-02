@@ -1,13 +1,15 @@
 """Smoke tests: verify all conftest fixtures behave correctly.
 
-Imports must NOT trigger torch or kokoro — asserted explicitly below.
-numpy is NOT expected in [dev] mode; audio is stdlib array.array('f', ...).
+The client import surface must stay torch/kokoro-free; this is asserted in a
+fresh subprocess so it holds even when the server extra is installed alongside.
+Fixture audio is stdlib array.array('f', ...), never numpy.
 """
 
 from __future__ import annotations
 
 import array
 import pathlib
+import subprocess
 import sys
 import wave
 
@@ -21,13 +23,28 @@ from tests.conftest import (
     sine_wav,
 )
 
+_CLIENT_SURFACE = (
+    "import tagarela.cli, tagarela.config, tagarela.protocol, "
+    "tagarela.client.speak, tagarela.client.read_epub, "
+    "tagarela.client.http_client, tagarela.client.doctor, "
+    "tagarela.client.player, tagarela.client.capture, tagarela.client.epub"
+)
+
+
+def _assert_client_surface_excludes(module: str) -> None:
+    code = f"import sys; {_CLIENT_SURFACE}; sys.exit(1 if {module!r} in sys.modules else 0)"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, (
+        f"importing the client surface pulled in {module!r}:\n{result.stderr}"
+    )
+
 
 def test_no_torch_imported() -> None:
-    assert "torch" not in sys.modules, "torch must not be imported during tests"
+    _assert_client_surface_excludes("torch")
 
 
 def test_no_kokoro_imported() -> None:
-    assert "kokoro" not in sys.modules, "kokoro must not be imported during tests"
+    _assert_client_surface_excludes("kokoro")
 
 
 def test_fake_kmodel(fake_kmodel: FakeKModel) -> None:
