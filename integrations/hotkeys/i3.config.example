@@ -3,22 +3,22 @@
 # What: bindsym directives for i3wm to control tagarela.
 # Where to install: Append to ~/.config/i3/config, then reload with $mod+Shift+r.
 #
-# Prerequisites: tagarela-speak/pause/resume/stop/speed on PATH (e.g. ~/.local/bin/).
+# Prerequisites: the `tagarela` CLI on your PATH (e.g. ~/.local/bin/).
 
 # Speak highlighted text (X PRIMARY selection)
-bindsym $mod+s exec tagarela-speak
+bindsym $mod+s exec tagarela speak --source primary
 
 # Pause playback
-bindsym $mod+p exec tagarela-pause
+bindsym $mod+p exec tagarela pause
 
 # Resume playback
-bindsym $mod+Shift+p exec tagarela-resume
+bindsym $mod+Shift+p exec tagarela resume
 
 # Stop playback
-bindsym $mod+Shift+s exec tagarela-stop
+bindsym $mod+Shift+s exec tagarela stop
 
 # Set speed to 1.5x
-bindsym $mod+bracketright exec tagarela-speed 1.5
+bindsym $mod+bracketright exec tagarela speed 1.5
 
 # Reset speed to 1.0x
-bindsym $mod+bracketleft exec tagarela-speed 1.0
+bindsym $mod+bracketleft exec tagarela speed 1.0

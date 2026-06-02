@@ -4,22 +4,22 @@
 # Where to install: Append to ~/.config/hypr/hyprland.conf
 #   or source from it: source = ~/.config/hypr/tagarela.conf
 #
-# Prerequisites: tagarela-speak/pause/resume/stop/speed on PATH (e.g. ~/.local/bin/).
+# Prerequisites: the `tagarela` CLI on your PATH (e.g. ~/.local/bin/).
 
 # Speak highlighted text (X PRIMARY selection)
-bind = SUPER, S, exec, tagarela-speak
+bind = SUPER, S, exec, tagarela speak --source primary
 
 # Pause playback
-bind = SUPER, P, exec, tagarela-pause
+bind = SUPER, P, exec, tagarela pause
 
 # Resume playback
-bind = SUPER SHIFT, P, exec, tagarela-resume
+bind = SUPER SHIFT, P, exec, tagarela resume
 
 # Stop playback
-bind = SUPER SHIFT, S, exec, tagarela-stop
+bind = SUPER SHIFT, S, exec, tagarela stop
 
 # Set speed to 1.5x
-bind = SUPER, bracketright, exec, tagarela-speed 1.5
+bind = SUPER, bracketright, exec, tagarela speed 1.5
 
 # Reset speed to 1.0x
-bind = SUPER, bracketleft, exec, tagarela-speed 1.0
+bind = SUPER, bracketleft, exec, tagarela speed 1.0

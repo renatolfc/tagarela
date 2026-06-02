@@ -24,13 +24,13 @@ Zathura can be configured to send the current selection to tagarela.
 Add the following to your `~/.config/zathura/zathurarc`:
 
 ```conf
-map <C-s> exec "tagarela-speak"
-map <C-p> exec "tagarela-pause"
-map <C-r> exec "tagarela-resume"
-map <C-q> exec "tagarela-stop"
+map <C-s> exec "tagarela speak --source primary"
+map <C-p> exec "tagarela pause"
+map <C-r> exec "tagarela resume"
+map <C-q> exec "tagarela stop"
 ```
 
-*Note: The helper scripts `tagarela-speak`, etc., are provided in the repository and should be on your `PATH`.*
+*Note: The `tagarela` CLI must be on your `PATH` (the installer symlinks it into `~/.local/bin`). A ready-to-use config is in `integrations/zathurarc.example`.*
 
 ## Window Manager Hotkeys
 

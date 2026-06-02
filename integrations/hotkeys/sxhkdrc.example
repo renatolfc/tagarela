@@ -3,28 +3,28 @@
 # What: Key bindings for sxhkd (Simple X Hotkey Daemon) to control tagarela.
 # Where to install: Append to ~/.config/sxhkd/sxhkdrc, then `pkill -USR1 sxhkd` to reload.
 #
-# Prerequisites: tagarela-speak/pause/resume/stop/speed on PATH (e.g. ~/.local/bin/).
+# Prerequisites: the `tagarela` CLI on your PATH (e.g. ~/.local/bin/).
 
 # Speak highlighted text (X PRIMARY selection)
 super + s
-    tagarela-speak
+    tagarela speak --source primary
 
 # Pause playback
 super + p
-    tagarela-pause
+    tagarela pause
 
 # Resume playback
 super + shift + p
-    tagarela-resume
+    tagarela resume
 
 # Stop playback
 super + shift + s
-    tagarela-stop
+    tagarela stop
 
 # Set speed to 1.5x
 super + bracketright
-    tagarela-speed 1.5
+    tagarela speed 1.5
 
 # Reset speed to 1.0x
 super + bracketleft
-    tagarela-speed 1.0
+    tagarela speed 1.0
