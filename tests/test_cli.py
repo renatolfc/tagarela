@@ -125,20 +125,53 @@ def test_doctor_dispatches_to_run_doctor():
     assert result == 0
 
 
-def test_read_epub_placeholder_returns_zero(capsys, tmp_path):
+def test_read_epub_dispatches_to_run_read_epub(tmp_path):
     epub = tmp_path / "book.epub"
     epub.touch()
-    result = main(["read-epub", str(epub)])
+    seen = {}
+
+    def fake_run_read_epub(settings, file, *, chapter, from_chapter):
+        seen["file"] = file
+        seen["chapter"] = chapter
+        seen["from_chapter"] = from_chapter
+        return 0
+
+    with patch("tagarela.client.read_epub.run_read_epub", fake_run_read_epub):
+        result = main(["read-epub", str(epub)])
     assert result == 0
-    captured = capsys.readouterr()
-    assert "not yet implemented" in captured.out
+    assert seen == {"file": str(epub), "chapter": None, "from_chapter": None}
 
 
-def test_read_epub_with_chapter(capsys, tmp_path):
+def test_read_epub_with_chapter(tmp_path):
     epub = tmp_path / "book.epub"
     epub.touch()
-    result = main(["read-epub", str(epub), "--chapter", "3"])
+    seen = {}
+
+    def fake_run_read_epub(settings, file, *, chapter, from_chapter):
+        seen["chapter"] = chapter
+        seen["from_chapter"] = from_chapter
+        return 0
+
+    with patch("tagarela.client.read_epub.run_read_epub", fake_run_read_epub):
+        result = main(["read-epub", str(epub), "--chapter", "3"])
     assert result == 0
+    assert seen == {"chapter": 3, "from_chapter": None}
+
+
+def test_read_epub_with_from_chapter(tmp_path):
+    epub = tmp_path / "book.epub"
+    epub.touch()
+    seen = {}
+
+    def fake_run_read_epub(settings, file, *, chapter, from_chapter):
+        seen["chapter"] = chapter
+        seen["from_chapter"] = from_chapter
+        return 0
+
+    with patch("tagarela.client.read_epub.run_read_epub", fake_run_read_epub):
+        result = main(["read-epub", str(epub), "--from-chapter", "2"])
+    assert result == 0
+    assert seen == {"chapter": None, "from_chapter": 2}
 
 
 def test_speak_with_source_and_speed():

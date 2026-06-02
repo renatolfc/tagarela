@@ -24,7 +24,7 @@ _GetText: TypeAlias = Callable[[Source], str]
 _StreamSpeak: TypeAlias = Callable[..., Iterable[bytes]]
 _PlayerFactory: TypeAlias = Callable[[str], _Player]
 
-__all__ = ["run_speak"]
+__all__ = ["run_speak", "speak_text"]
 
 
 def _default_socket_path() -> str:
@@ -80,6 +80,28 @@ def run_speak(
         get_text = _real_get_text
 
     text = get_text(source)
+    return speak_text(
+        settings,
+        text,
+        socket_path=socket_path,
+        player_factory=player_factory,
+        stream_fn=stream_fn,
+        speed=speed,
+    )
+
+
+def speak_text(
+    settings: Any,
+    text: str,
+    *,
+    request_id: str | None = None,
+    socket_path: str | None = None,
+    player_factory: _PlayerFactory | None = None,
+    stream_fn: _StreamSpeak | None = None,
+    speed: float | None = None,
+) -> int:
+    """Stream already-captured text from the server and feed mpv."""
+
     if not text.strip():
         print("tagarela: nothing to read (empty selection).")
         return 0
@@ -98,11 +120,11 @@ def run_speak(
 
     resolved_socket_path = socket_path if socket_path is not None else _default_socket_path()
     resolved_speed = _default_speed(settings) if speed is None else speed
-    request_id = uuid.uuid4().hex
+    resolved_request_id = request_id if request_id is not None else uuid.uuid4().hex
 
     try:
         _stop_prior_playback(resolved_socket_path)
-        byte_iter = stream_fn(settings, text, request_id, speed=resolved_speed)
+        byte_iter = stream_fn(settings, text, resolved_request_id, speed=resolved_speed)
         player = player_factory(resolved_socket_path)
         player.feed_stream(byte_iter)
     except ServerUnavailableError:

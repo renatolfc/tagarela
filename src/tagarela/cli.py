@@ -72,7 +72,14 @@ def _make_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         metavar="N",
-        help="Chapter index to start from (0-based)",
+        help="Read a single chapter by index (0-based)",
+    )
+    epub_p.add_argument(
+        "--from-chapter",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Read from this chapter index (0-based) to the end",
     )
 
     return parser
@@ -158,8 +165,16 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _cmd_read_epub(args: argparse.Namespace) -> int:
-    print(f"tagarela read-epub: not yet implemented (file={args.file!r}, chapter={args.chapter!r})")
-    return 0
+    from tagarela.client.read_epub import run_read_epub  # noqa: PLC0415
+    from tagarela.config import load_settings  # noqa: PLC0415
+
+    settings = load_settings(args.config)
+    return run_read_epub(
+        settings,
+        args.file,
+        chapter=args.chapter,
+        from_chapter=args.from_chapter,
+    )
 
 
 _DISPATCH = {
