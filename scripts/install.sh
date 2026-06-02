@@ -171,8 +171,9 @@ if [[ "${INSTALL_SYSTEMD}" == "true" ]]; then
     if [[ -f "${DEST}" ]]; then
       info "systemd unit already present at ${DEST} — overwriting."
     fi
-    cp "${SYSTEMD_SERVICE_SRC}" "${DEST}"
-    success "Copied unit to ${DEST}"
+    sed "s#^ExecStart=.*#ExecStart=${VENV_DIR}/bin/tagarela serve#" \
+      "${SYSTEMD_SERVICE_SRC}" >"${DEST}"
+    success "Copied unit to ${DEST} (ExecStart=${VENV_DIR}/bin/tagarela serve)"
     info "To enable and start the service, run:"
     info "  systemctl --user daemon-reload"
     info "  systemctl --user enable --now tagarela-server"
@@ -197,7 +198,7 @@ echo " Next steps:"
 if [[ "${CLIENT_ONLY}" == "false" ]]; then
   echo "   Start the server:  .venv/bin/tagarela serve"
 fi
-echo "   Speak some text:   .venv/bin/tagarela speak 'Hello!'"
+echo "   Speak some text:   echo 'Hello!' | .venv/bin/tagarela speak"
 if [[ "${INSTALL_SYSTEMD}" == "true" ]]; then
   echo "   Systemd unit:      systemctl --user enable --now tagarela-server"
 fi

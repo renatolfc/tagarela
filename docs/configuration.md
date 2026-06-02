@@ -66,5 +66,5 @@ extra_args = ["--volume=100"]
 ## Environment Variables
 
 - `TAGARELA_CONFIG`: Path to the config file.
-- `TAGARELA_FAKE_ENGINE`: If set to `true`, the server will return dummy audio instead of running the actual TTS model (useful for UI/client testing).
+- `TAGARELA_FAKE_ENGINE`: If set to `1`, the server will return dummy audio instead of running the actual TTS model (useful for UI/client testing).
 - `XDG_RUNTIME_DIR`: Used to determine the IPC socket path for `mpv` control (`$XDG_RUNTIME_DIR/tagarela.sock`).

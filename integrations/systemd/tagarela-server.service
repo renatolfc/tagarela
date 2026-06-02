@@ -5,7 +5,11 @@
 #   cp tagarela-server.service ~/.config/systemd/user/
 #   systemctl --user enable --now tagarela-server.service
 #
-# %h expands to $HOME at runtime — no hardcoded paths.
+# %h expands to $HOME at runtime. ExecStart below assumes a user/pipx install
+# that puts `tagarela` on ~/.local/bin (e.g. `pipx install tagarela-tts[server]`).
+# If you used scripts/install.sh (project venv), it rewrites ExecStart to the
+# venv binary automatically; for a manual venv set ExecStart to
+# /path/to/.venv/bin/tagarela serve.
 
 [Unit]
 Description=tagarela TTS server

@@ -23,8 +23,11 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    # Bind to loopback only — the server is unauthenticated and must not be
+    # exposed beyond localhost. To reach it from another host, use an SSH
+    # tunnel or place an authenticating reverse proxy in front of it.
     ports:
-      - "5111:5111"
+      - "127.0.0.1:5111:5111"
     deploy:
       resources:
         reservations:

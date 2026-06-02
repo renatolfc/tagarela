@@ -43,7 +43,8 @@ def collect_checks(settings: Settings | None = None) -> list[Check]:
         name="espeak-ng",
         ok=espeak is not None,
         detail=espeak or "not found",
-        hint="Install via your distro package manager, e.g.: sudo apt install espeak-ng",
+        hint="Install espeak-ng, e.g.: sudo pacman -S espeak-ng (Arch) "
+        "or sudo apt install espeak-ng (Debian/Ubuntu)",
         hard=True,
     ))
 
@@ -52,7 +53,8 @@ def collect_checks(settings: Settings | None = None) -> list[Check]:
         name="mpv",
         ok=mpv is not None,
         detail=mpv or "not found",
-        hint="Install mpv, e.g.: sudo apt install mpv",
+        hint="Install mpv, e.g.: sudo pacman -S mpv (Arch) "
+        "or sudo apt install mpv (Debian/Ubuntu)",
         hard=True,
     ))
 
