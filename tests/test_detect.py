@@ -74,3 +74,59 @@ def test_segmenter_unsupported_language_fallback(tmp_settings, fake_detector):
     spans = segmenter.segment(text)
     assert len(spans) == 1
     assert spans[0] == SpanInfo(language="portuguese", voice="pf_dora", start=0, end=27)
+
+
+def test_segmenter_trailing_tiny_span_merged_into_previous(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello world this is great. Oui."
+
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", 0, 26),
+        FakeLanguageSpan("FRENCH", 26, 31),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 1
+    assert spans[0].language == "english"
+    assert spans[0].start == 0
+    assert spans[0].end == len(text)
+
+
+def test_segmenter_empty_detector_result_returns_empty(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    fake_detector.script_spans([])
+    assert segmenter.segment("Some text that gets no spans") == []
+
+
+def test_segmenter_unsupported_language_fallback_uses_default_voice(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello there my friend. Das ist echt Deutsch hier."
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", 0, 22),
+        FakeLanguageSpan("GERMAN", 22, 49),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 2
+    assert spans[0].language == "english"
+    assert spans[1].language == "portuguese"
+    assert spans[1].voice == "pf_dora"
+
+
+def test_segmenter_adjacent_same_language_spans_remain_separate(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "This is an english sentence. Hola. And this continues in english."
+
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", 0, 29),
+        FakeLanguageSpan("SPANISH", 29, 35),
+        FakeLanguageSpan("ENGLISH", 35, 65),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 2
+    assert spans[0].language == "english"
+    assert spans[1].language == "english"
+    assert spans[0].start == 0
+    assert spans[0].end == spans[1].start
+    assert spans[1].end == len(text)

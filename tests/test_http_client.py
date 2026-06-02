@@ -170,3 +170,56 @@ def test_generator_close_does_not_hang(streaming_server: int) -> None:
     gen = stream_speak(settings, "hello", "req-close")
     next(gen)
     gen.close()
+
+
+def test_stream_speak_with_spans_connection_refused() -> None:
+    port = _free_port()
+    settings = _make_settings(port)
+    with pytest.raises(ServerUnavailableError) as exc_info:
+        stream_speak_with_spans(settings, "hello", "req-refused")
+    assert "tagarela serve" in str(exc_info.value)
+
+
+def test_stream_speak_with_spans_error_response() -> None:
+    class ErrorHandler(_StreamingHandler):
+        def do_POST(self) -> None:
+            self.path = "/speak_error"
+            super().do_POST()
+
+    err_server = ThreadingHTTPServer(("127.0.0.1", 0), ErrorHandler)
+    err_port = err_server.server_address[1]
+    t = threading.Thread(target=err_server.serve_forever, daemon=True)
+    t.start()
+    try:
+        err_settings = _make_settings(err_port)
+        with pytest.raises(ServerError) as exc_info:
+            stream_speak_with_spans(err_settings, "", "req-err-spans")
+        assert exc_info.value.code == "EMPTY_TEXT"
+    finally:
+        err_server.shutdown()
+
+
+def test_stream_speak_with_spans_missing_header_returns_empty_spans() -> None:
+    class NoSpanHeaderHandler(_StreamingHandler):
+        def do_POST(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            data = b"audiodata"
+            self.wfile.write(f"{len(data):x}\r\n".encode())
+            self.wfile.write(data + b"\r\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), NoSpanHeaderHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        settings = _make_settings(srv_port)
+        spans, audio_iter = stream_speak_with_spans(settings, "hello", "req-nospans")
+        assert spans == []
+        assert b"audiodata" in b"".join(audio_iter)
+    finally:
+        srv.shutdown()

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterator
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tagarela.config import Settings
-from tagarela.protocol import decode_spans_header
+from tagarela.protocol import SpanInfo, decode_spans_header
 from tagarela.server.app import _resolve_bind, create_app
+from tagarela.server.engine import GpuOomError
 
 
 def test_health_returns_fake_engine_status(monkeypatch, tmp_settings: Settings) -> None:
@@ -82,3 +85,73 @@ def test_resolve_bind_defaults_to_loopback(tmp_settings: Settings) -> None:
 
     assert _resolve_bind(tmp_settings, None, None) == ("127.0.0.1", tmp_settings.server.port)
     assert _resolve_bind(tmp_settings, "0.0.0.0", 1234) == ("0.0.0.0", 1234)
+
+
+class _OomEngine:
+    ready = True
+    device = "cpu"
+
+    def synthesize_span(
+        self,
+        text: str,
+        lang_code: str,
+        voice: str,
+        speed: float = 1.0,
+    ) -> Iterator[bytes]:
+        raise GpuOomError("CUDA out of memory during synthesis")
+        yield b""
+
+
+class _OomSegmenter:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def segment(self, text: str) -> list[SpanInfo]:
+        voice_cfg = self._settings.voices[self._settings.default_language]
+        return [
+            SpanInfo(
+                language=self._settings.default_language,
+                voice=voice_cfg.voice,
+                start=0,
+                end=len(text),
+            )
+        ]
+
+
+def test_gpu_oom_during_synthesis_stream_is_truncated(tmp_settings: Settings) -> None:
+    client = TestClient(
+        create_app(tmp_settings, engine=_OomEngine(), segmenter=_OomSegmenter(tmp_settings)),
+        raise_server_exceptions=False,
+    )
+    response = client.post("/speak", json={"text": "hello", "request_id": "req-oom"})
+    assert response.status_code == 200
+    body = response.content
+    full_size = 44 + (40 * 4096)
+    assert len(body) < full_size
+
+
+def test_cancel_token_cancels_in_flight_request_via_registry(
+    monkeypatch: pytest.MonkeyPatch, tmp_settings: Settings
+) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    app = create_app(tmp_settings)
+    client = TestClient(app)
+    collected: list[int] = []
+
+    def stream_first() -> None:
+        with client.stream(
+            "POST", "/speak", json={"text": "long text", "request_id": "r1"}
+        ) as resp:
+            for chunk in resp.iter_bytes():
+                collected.append(len(chunk))
+
+    t = threading.Thread(target=stream_first)
+    t.start()
+    time.sleep(0.05)
+
+    client.post("/speak", json={"text": "hi", "request_id": "r2"})
+    t.join(timeout=3)
+
+    assert not t.is_alive()
+    full_chunks = 40
+    assert sum(collected) < full_chunks * 4096 + 44

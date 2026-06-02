@@ -122,3 +122,43 @@ def test_stream_speech_stops_promptly_when_cancelled_after_first_chunk(
     assert yielded == [wav_stream_header(), b"af_heart:chunk-1"]
     assert len(yielded) < 6
     assert engine.calls == [("hello", "a", "af_heart", 1.0)]
+
+
+def test_stream_speech_pre_cancelled_token_stops_after_wav_header(
+    tmp_settings: Settings,
+) -> None:
+    request = SpeakRequest(text="hello mundo", request_id="req-1")
+    segmenter = FakeSegmenter(
+        [
+            SpanInfo(language="english", voice="af_heart", start=0, end=5),
+            SpanInfo(language="portuguese", voice="pf_dora", start=6, end=11),
+        ]
+    )
+    engine = FakeEngine()
+    token = CancelToken()
+    token.cancel()
+
+    chunks = list(stream_speech(segmenter, engine, request, tmp_settings, token))
+
+    assert chunks == [wav_stream_header()]
+    assert engine.calls == []
+
+
+def test_cancel_token_is_set_reflects_state() -> None:
+    token = CancelToken()
+    assert not token.is_set()
+    token.cancel()
+    assert token.is_set()
+    token.cancel()
+    assert token.is_set()
+
+
+def test_stream_speech_single_span_no_silence(tmp_settings: Settings) -> None:
+    request = SpeakRequest(text="hello", request_id="req-1")
+    segmenter = FakeSegmenter([SpanInfo(language="english", voice="af_heart", start=0, end=5)])
+    engine = FakeEngine()
+
+    chunks = list(stream_speech(segmenter, engine, request, tmp_settings))
+
+    assert INTER_SPAN_SILENCE not in chunks
+    assert chunks == [wav_stream_header(), b"af_heart:chunk-1", b"af_heart:chunk-2"]
