@@ -29,7 +29,7 @@ def test_audio_to_pcm16le_clips_and_truncates() -> None:
 
 
 def test_audio_to_pcm16le_numpy_matches_fallback() -> None:
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     values = [0.0, 0.25, -0.25, 0.999, -0.999, 1.5, -1.5, 1e-5]
     fast = _audio_to_pcm16le(np.asarray(values, dtype=np.float32))
@@ -46,7 +46,7 @@ def test_audio_to_pcm16le_fallback_used_when_numpy_absent(monkeypatch) -> None:
 
 
 def test_audio_to_pcm16le_handles_torch_like_tensor() -> None:
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     class FakeTensor:
         def __init__(self, data: list[float]) -> None:
