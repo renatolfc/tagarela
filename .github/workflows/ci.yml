@@ -32,8 +32,8 @@ jobs:
       - name: Lint (ruff)
         run: uv run --python ${{ matrix.python-version }} ruff check src tests
 
-      - name: Type-check (mypy)
-        run: uv run --python ${{ matrix.python-version }} mypy src
+      - name: Type-check (basedpyright)
+        run: uv run --python ${{ matrix.python-version }} basedpyright src
 
       - name: Test (pytest, mocked)
         run: uv run --python ${{ matrix.python-version }} pytest -q

@@ -15,7 +15,10 @@ class Segmenter:
     def __init__(self, settings: Settings, *, detector: Any = None) -> None:
         self._settings = settings
         if detector is None:
-            from lingua import Language, LanguageDetectorBuilder
+            from lingua import (  # pyright: ignore[reportMissingImports]
+                Language,
+                LanguageDetectorBuilder,
+            )
 
             supported_enums = []
             for lang_name in settings.voices:

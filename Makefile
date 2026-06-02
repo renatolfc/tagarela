@@ -7,7 +7,7 @@ help:
 	@echo "  dev            uv sync the dev environment (no torch/[server])"
 	@echo "  serve          Start the TTS server"
 	@echo "  test           Run pytest"
-	@echo "  lint           Run ruff + mypy"
+	@echo "  lint           Run ruff + basedpyright"
 	@echo "  docker-up      Build and start Docker Compose stack"
 	@echo "  clean          Remove build artifacts (keeps .venv and .git)"
 
@@ -28,7 +28,7 @@ test:
 
 lint:
 	uv run ruff check .
-	uv run mypy src
+	uv run basedpyright src
 
 docker-up:
 	docker compose -f docker/docker-compose.yml up -d --build

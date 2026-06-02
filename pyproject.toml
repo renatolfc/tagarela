@@ -31,7 +31,7 @@ server = [
   "fastapi",
   "uvicorn",
 ]
-dev = ["pytest", "pytest-asyncio", "ruff", "mypy", "fastapi", "uvicorn"]
+dev = ["pytest", "pytest-asyncio", "ruff", "basedpyright", "fastapi", "uvicorn"]
 
 [project.scripts]
 tagarela = "tagarela.cli:main"
@@ -54,10 +54,11 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
-[tool.mypy]
-python_version = "3.10"
-ignore_missing_imports = true
-warn_unused_ignores = true
+[tool.basedpyright]
+pythonVersion = "3.10"
+typeCheckingMode = "standard"
+# Heavy [server] deps are absent in the lint env and guarded per-file with
+# `# pyright: reportMissingImports=false` rather than a global suppression.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -94,7 +94,7 @@ def collect_checks(settings: Settings | None = None) -> list[Check]:
         ))
 
     if importlib.util.find_spec("torch") is not None:
-        import torch  # noqa: PLC0415
+        import torch  # noqa: PLC0415  # pyright: ignore[reportMissingImports]
         if torch.cuda.is_available():
             device_name = torch.cuda.get_device_name(0)
             gpu_detail = f"CUDA available — {device_name}"

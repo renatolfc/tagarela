@@ -138,7 +138,9 @@ class Engine:
             from kokoro import KPipeline
         except Exception as exc:  # pragma: no cover - depends on optional extra
             raise ModelNotReadyError("kokoro is not installed") from exc
-        return KPipeline(lang_code=lang_code, model=model, device=self.device)
+        return KPipeline(  # pyright: ignore[reportReturnType]
+            lang_code=lang_code, model=model, device=self.device
+        )
 
 
 def _detect_device() -> str:
