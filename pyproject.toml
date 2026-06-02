@@ -26,7 +26,7 @@ server = [
   "fastapi",
   "uvicorn",
 ]
-dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
+dev = ["pytest", "pytest-asyncio", "ruff", "mypy", "fastapi", "uvicorn"]
 
 [project.scripts]
 tagarela = "tagarela.cli:main"
