@@ -1,14 +1,10 @@
 .PHONY: help install install-client dev serve test lint docker-up clean
 
-VENV = .venv
-PYTHON = $(VENV)/bin/python
-PIP = $(VENV)/bin/pip
-
 help:
 	@echo "tagarela development targets:"
-	@echo "  install        Install system deps + tagarela[server] via scripts/install.sh"
-	@echo "  install-client Install system deps + tagarela (client-only, no torch)"
-	@echo "  dev            Create venv (if missing) + pip install -e .[dev]"
+	@echo "  install        Install system deps + server stack via scripts/install.sh"
+	@echo "  install-client Install system deps + client-only via scripts/install.sh"
+	@echo "  dev            uv sync the dev environment (no torch/[server])"
 	@echo "  serve          Start the TTS server"
 	@echo "  test           Run pytest"
 	@echo "  lint           Run ruff + mypy"
@@ -21,21 +17,18 @@ install:
 install-client:
 	bash scripts/install.sh --client-only
 
-dev: $(VENV)/bin/activate
-	$(PIP) install -e .[dev]
-
-$(VENV)/bin/activate:
-	python3 -m venv $(VENV)
+dev:
+	uv sync --extra dev
 
 serve:
-	$(VENV)/bin/tagarela serve
+	uv run tagarela serve
 
 test:
-	$(VENV)/bin/pytest -q
+	uv run pytest -q
 
 lint:
-	$(VENV)/bin/ruff check .
-	$(VENV)/bin/mypy src
+	uv run ruff check .
+	uv run mypy src
 
 docker-up:
 	docker compose -f docker/docker-compose.yml up -d --build

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # ---------------------------------------------------------------------------
 # tagarela install script
-# Installs system dependencies, creates a Python venv, and pip-installs the
-# package. Optionally runs warmup and configures the systemd user unit.
+# Installs system dependencies, then uses uv to create the environment and
+# install the package. Optionally runs warmup and configures the systemd unit.
 #
 # Usage:
 #   ./scripts/install.sh [OPTIONS]
@@ -120,33 +120,25 @@ install_system_deps() {
 install_system_deps
 
 # ---------------------------------------------------------------------------
-# Create Python virtual environment (idempotent)
+# Install Python environment with uv
 # ---------------------------------------------------------------------------
-if [[ ! -d "${VENV_DIR}" ]]; then
-  info "Creating Python venv at ${VENV_DIR} ..."
-  python3 -m venv "${VENV_DIR}"
-  success "Venv created."
-else
-  info "Venv already exists at ${VENV_DIR} — skipping creation."
+if ! command -v uv &>/dev/null; then
+  warn "uv is required but was not found on PATH."
+  warn "Install it, then re-run this script:"
+  warn "  curl -LsSf https://astral.sh/uv/install.sh | sh"
+  warn "  (docs: https://docs.astral.sh/uv/getting-started/installation/)"
+  exit 1
 fi
-
-PIP="${VENV_DIR}/bin/pip"
-
-# ---------------------------------------------------------------------------
-# pip install
-# ---------------------------------------------------------------------------
-info "Upgrading pip..."
-"${PIP}" install --quiet --upgrade pip
 
 if [[ "${CLIENT_ONLY}" == "true" ]]; then
-  info "Installing tagarela-tts (base / client-only) ..."
-  "${PIP}" install "${REPO_ROOT}"
+  info "Syncing environment (client-only, no torch) with uv ..."
+  ( cd "${REPO_ROOT}" && uv sync )
 else
-  info "Installing tagarela-tts[server] ..."
-  "${PIP}" install "${REPO_ROOT}[server]"
+  info "Syncing environment (server + CUDA torch) with uv ..."
+  ( cd "${REPO_ROOT}" && uv sync --extra server )
 fi
 
-success "pip install complete."
+success "uv sync complete."
 
 # ---------------------------------------------------------------------------
 # Symlink the CLI onto the user's PATH (~/.local/bin)

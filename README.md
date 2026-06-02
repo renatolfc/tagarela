@@ -13,25 +13,48 @@ All text sent to the client is automatically detected for language and synthesiz
 
 ## Installation
 
-You can install tagarela in three ways. All paths eventually converge on `pip install`.
+tagarela is managed with [uv](https://docs.astral.sh/uv/). The project pins
+Python 3.12 (Kokoro requires `<3.13`) and routes PyTorch through a CUDA wheel
+index, so `uv sync` gives you a GPU-matched server without manual torch juggling.
 
-### 1. PyPI (pip / pipx)
+### 1. Git clone + uv (recommended for server/GPU)
 
-The package is distributed as `tagarela-tts`. The binary and import name is `tagarela`.
+```bash
+git clone https://github.com/renatoc/tagarela.git
+cd tagarela
 
-**Install the client only:**
+uv sync --extra server   # GPU server stack (CUDA torch via the configured index)
+# or, client only (no torch):
+uv sync
+```
+
+Run anything with `uv run`, e.g. `uv run tagarela serve`.
+
+To also install system dependencies (espeak-ng, mpv, clipboard tools), an
+optional systemd user unit, and a `~/.local/bin/tagarela` symlink, use the
+helper script (it calls `uv sync` under the hood):
+
+```bash
+./scripts/install.sh --systemd
+```
+
+### 2. PyPI (pip / pipx) — client only
+
+The client is torch-free and installs cleanly from PyPI. The binary and import
+name is `tagarela`; the distribution is `tagarela-tts`.
+
 ```bash
 pip install tagarela-tts
 ```
 
-**Install with server/GPU support:**
-```bash
-pip install "tagarela-tts[server]"
-```
+> The `[server]` extra pulls PyTorch. Installing it with plain pip will **not**
+> select the CUDA build matched to your GPU — use the `uv sync --extra server`
+> path above for GPU servers, which routes torch through the correct CUDA index.
 
-### 2. GPU Docker (Server only)
+### 3. GPU Docker (server only)
 
-Run the backend in a container while keeping the client on your host for audio and clipboard access.
+Run the backend in a container while keeping the client on your host for audio
+and clipboard access.
 
 **Requirements**: `nvidia-container-toolkit` must be installed on the host.
 
@@ -39,17 +62,11 @@ Run the backend in a container while keeping the client on your host for audio a
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-### 3. Git Clone & install.sh
-
-The included script handles system dependencies (Arch/Debian), venv creation, and optional systemd setup.
-
-```bash
-git clone https://github.com/renatoc/tagarela.git
-cd tagarela
-./scripts/install.sh --systemd
-```
-
 ## Quickstart
+
+> Commands below assume `tagarela` is on your PATH (the `install.sh` symlink, or
+> `pip install`). With a bare `uv sync`, prefix them with `uv run`, e.g.
+> `uv run tagarela serve`.
 
 1. **Start the server**:
    ```bash
