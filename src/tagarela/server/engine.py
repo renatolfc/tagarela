@@ -15,10 +15,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from tagarela.config import Settings
 
+_np: Any = None
 try:
-    import numpy as _np
+    import numpy as _numpy
+
+    _np = _numpy
 except Exception:  # pragma: no cover - numpy is in the [server] extra
-    _np = None  # type: ignore[assignment]
+    pass
 
 if TYPE_CHECKING:
     from kokoro import KModel as KokoroKModel
