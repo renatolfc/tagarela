@@ -1,0 +1,21 @@
+# integrations/systemd/tagarela-server.service — systemd user unit for tagarela TTS server
+#
+# What: Keeps the tagarela serve process running as a user service.
+# Where to install:
+#   cp tagarela-server.service ~/.config/systemd/user/
+#   systemctl --user enable --now tagarela-server.service
+#
+# %h expands to $HOME at runtime — no hardcoded paths.
+
+[Unit]
+Description=tagarela TTS server
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/tagarela serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,17 @@
+# integrations/zathurarc.example — tagarela key bindings for zathura
+#
+# What: Maps keyboard shortcuts in zathura to the tagarela wrapper scripts.
+# Where to install: Append these lines to ~/.config/zathura/zathurarc
+#
+# Prerequisites:
+#   - tagarela-speak, tagarela-pause, tagarela-resume, tagarela-stop, tagarela-speed
+#     must be on your PATH (e.g. in ~/.local/bin/).
+#   - The tagarela server must be running (`systemctl --user start tagarela-server`
+#     or `tagarela serve &`).
+#
+# Workflow: highlight text in zathura, then press Ctrl+s to hear it spoken.
+
+map <C-s> exec "tagarela-speak"
+map <C-p> exec "tagarela-pause"
+map <C-r> exec "tagarela-resume"
+map <C-q> exec "tagarela-stop"
