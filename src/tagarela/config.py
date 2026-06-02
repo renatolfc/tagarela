@@ -48,7 +48,7 @@ def _default_config_path() -> Path:
 
 def _default_settings_data() -> dict[str, Any]:
     return {
-        "server": {"host": "127.0.0.1", "port": 5111},
+        "server": {"host": "127.0.0.1", "port": 5111, "max_text_length": 100_000},
         "detection": {
             "min_relative_distance": 0.0,
             "low_accuracy": False,
@@ -92,6 +92,7 @@ class ServerConfig(BaseModel):
 
     host: str = "127.0.0.1"
     port: int = 5111
+    max_text_length: int = 100_000
 
 
 class DetectionConfig(BaseModel):

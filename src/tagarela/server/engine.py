@@ -9,10 +9,16 @@ Kokoro, torch, and numpy are imported lazily only when the engine needs them.
 from __future__ import annotations
 
 import array
+import threading
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any, Protocol
 
 from tagarela.config import Settings
+
+try:
+    import numpy as _np
+except Exception:  # pragma: no cover - numpy is in the [server] extra
+    _np = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
     from kokoro import KModel as KokoroKModel
@@ -61,6 +67,7 @@ class Engine:
         self._device = device
         self._model: KokoroKModel | None = None
         self._pipelines: dict[str, Pipeline] = {}
+        self._init_lock = threading.RLock()
 
     @property
     def device(self) -> str:
@@ -97,18 +104,23 @@ class Engine:
     def _pipeline_for(self, lang_code: str) -> Pipeline:
         pipeline = self._pipelines.get(lang_code)
         if pipeline is None:
-            pipeline = self._pipeline_factory(lang_code, self._shared_model())
-            self._pipelines[lang_code] = pipeline
+            with self._init_lock:
+                pipeline = self._pipelines.get(lang_code)
+                if pipeline is None:
+                    pipeline = self._pipeline_factory(lang_code, self._shared_model())
+                    self._pipelines[lang_code] = pipeline
         return pipeline
 
     def _shared_model(self) -> KokoroKModel:
         if self._model is None:
-            try:
-                self._model = self._model_factory()
-            except Exception as exc:
-                if _is_cuda_oom(exc):
-                    raise GpuOomError("CUDA out of memory while loading model") from exc
-                raise ModelNotReadyError("Kokoro model is not ready") from exc
+            with self._init_lock:
+                if self._model is None:
+                    try:
+                        self._model = self._model_factory()
+                    except Exception as exc:
+                        if _is_cuda_oom(exc):
+                            raise GpuOomError("CUDA out of memory while loading model") from exc
+                        raise ModelNotReadyError("Kokoro model is not ready") from exc
         return self._model
 
     def _default_model_factory(self) -> KokoroKModel:
@@ -135,6 +147,30 @@ def _detect_device() -> str:
 
 
 def _audio_to_pcm16le(audio: Any) -> bytes:
+    if _np is not None:
+        try:
+            return _audio_to_pcm16le_numpy(audio)
+        except (TypeError, ValueError):
+            pass
+    return _audio_to_pcm16le_fallback(audio)
+
+
+def _audio_to_pcm16le_numpy(audio: Any) -> bytes:
+    if hasattr(audio, "detach"):
+        audio = audio.detach()
+    if hasattr(audio, "cpu"):
+        audio = audio.cpu()
+    if hasattr(audio, "numpy"):
+        audio = audio.numpy()
+    arr = _np.asarray(audio, dtype=_np.float32).ravel()
+    if arr.dtype != _np.float32:
+        raise TypeError("audio samples must be numeric")
+    _np.clip(arr, -1.0, 1.0, out=arr)
+    arr *= 32767.0
+    return arr.astype("<i2").tobytes()
+
+
+def _audio_to_pcm16le_fallback(audio: Any) -> bytes:
     samples = _float_samples(audio)
     pcm = array.array("h")
     for sample in samples:

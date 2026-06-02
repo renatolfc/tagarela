@@ -57,6 +57,38 @@ def test_latest_speak_cancels_previous_request(monkeypatch, tmp_settings: Settin
     assert first_size < full_size
 
 
+def test_duplicate_inflight_request_id_returns_409(
+    monkeypatch, tmp_settings: Settings
+) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    client = TestClient(create_app(tmp_settings))
+    first_size = 0
+
+    def read_first() -> None:
+        nonlocal first_size
+        with client.stream(
+            "POST",
+            "/speak",
+            json={"text": "first", "request_id": "dup"},
+        ) as response:
+            for chunk in response.iter_bytes():
+                first_size += len(chunk)
+
+    thread = threading.Thread(target=read_first)
+    thread.start()
+    time.sleep(0.05)
+
+    response = client.post("/speak", json={"text": "second", "request_id": "dup"})
+
+    thread.join(timeout=2)
+
+    full_size = 44 + (40 * 4096)
+    assert response.status_code == 409
+    assert response.json()["code"] == "DUPLICATE_REQUEST_ID"
+    assert not thread.is_alive()
+    assert first_size == full_size
+
+
 def test_empty_text_returns_400(monkeypatch, tmp_settings: Settings) -> None:
     monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
     client = TestClient(create_app(tmp_settings))
@@ -65,6 +97,33 @@ def test_empty_text_returns_400(monkeypatch, tmp_settings: Settings) -> None:
 
     assert response.status_code == 400
     assert response.json()["code"] == "EMPTY_TEXT"
+
+
+def test_oversized_text_returns_400(monkeypatch, tmp_settings: Settings) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    tmp_settings.server.max_text_length = 32
+    client = TestClient(create_app(tmp_settings))
+
+    response = client.post(
+        "/speak",
+        json={"text": "x" * 33, "request_id": "req-big"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "TEXT_TOO_LONG"
+
+
+def test_text_at_limit_is_accepted(monkeypatch, tmp_settings: Settings) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    tmp_settings.server.max_text_length = 32
+    client = TestClient(create_app(tmp_settings))
+
+    response = client.post(
+        "/speak",
+        json={"text": "x" * 32, "request_id": "req-edge"},
+    )
+
+    assert response.status_code == 200
 
 
 def test_speak_includes_decodable_spans_header(monkeypatch, tmp_settings: Settings) -> None:
@@ -202,3 +261,41 @@ def test_cancel_token_cancels_in_flight_request_via_registry(
     assert status_response.status_code == 200
     assert status_response.json()["state"] == "cancelled"
     assert status_response.json()["error"]["code"] == "CANCELLED"
+
+
+def test_stalled_consumer_does_not_block_new_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_settings: Settings
+) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    client = TestClient(create_app(tmp_settings))
+    started = threading.Event()
+    release = threading.Event()
+
+    def stall_first() -> None:
+        with client.stream(
+            "POST", "/speak", json={"text": "first", "request_id": "slow"}
+        ) as resp:
+            chunks = resp.iter_bytes()
+            next(chunks)
+            started.set()
+            release.wait(timeout=5)
+            for _ in chunks:
+                pass
+
+    thread = threading.Thread(target=stall_first, daemon=True)
+    thread.start()
+    assert started.wait(timeout=2)
+    time.sleep(0.2)
+
+    start = time.monotonic()
+    second = client.post("/speak", json={"text": "second", "request_id": "fast"})
+    elapsed = time.monotonic() - start
+
+    release.set()
+    thread.join(timeout=5)
+
+    full_size = 44 + (40 * 4096)
+    assert second.status_code == 200
+    assert len(second.content) == full_size
+    assert elapsed < 3
+

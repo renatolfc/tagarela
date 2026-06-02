@@ -42,23 +42,40 @@ class Segmenter:
         if not results:
             return []
 
+        text_len = len(text)
         spans: list[dict[str, Any]] = []
+        prev_end = 0
         for r in results:
+            start = r.start_index
+            end = r.end_index
+            if not isinstance(start, int) or not isinstance(end, int):
+                continue
+            start = max(0, min(start, text_len))
+            end = max(0, min(end, text_len))
+            if start < prev_end:
+                start = prev_end
+            if end <= start:
+                continue
+            prev_end = end
+
             lang_key = _language_key(r.language)
             if lang_key not in self._settings.voices:
                 lang_key = self._settings.default_language
 
             voice_cfg = self._settings.voices[lang_key]
-            span_text = text[r.start_index:r.end_index]
+            span_text = text[start:end]
             word_count = len(span_text.split())
 
             spans.append({
                 "language": lang_key,
                 "voice": voice_cfg.voice,
-                "start": r.start_index,
-                "end": r.end_index,
+                "start": start,
+                "end": end,
                 "word_count": word_count,
             })
+
+        if not spans:
+            return []
 
         min_words = self._settings.detection.min_span_words
         merged_spans: list[dict[str, Any]] = []

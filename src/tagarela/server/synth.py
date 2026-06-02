@@ -7,6 +7,7 @@ injected by the HTTP integration layer.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from typing import Protocol
 
@@ -19,20 +20,25 @@ INTER_SPAN_SILENCE = b"\x00" * int(SILENCE_SECONDS * SAMPLE_RATE) * BYTES_PER_SA
 
 
 class CancelToken:
-    """Tiny cooperative cancellation token for streaming generators."""
+    """Cooperative cancellation token backed by :class:`threading.Event`.
+
+    Synthesis runs on a worker thread while delivery runs on the response
+    generator, so cancellation must be observable across threads; an Event
+    provides that guarantee without relying on incidental GIL behaviour.
+    """
 
     def __init__(self) -> None:
-        self.cancelled = False
+        self._event = threading.Event()
 
     def cancel(self) -> None:
         """Request cancellation."""
 
-        self.cancelled = True
+        self._event.set()
 
     def is_set(self) -> bool:
         """Return whether cancellation has been requested."""
 
-        return self.cancelled
+        return self._event.is_set()
 
 
 class SegmenterProtocol(Protocol):

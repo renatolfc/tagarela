@@ -130,3 +130,67 @@ def test_segmenter_adjacent_same_language_spans_remain_separate(tmp_settings, fa
     assert spans[0].start == 0
     assert spans[0].end == spans[1].start
     assert spans[1].end == len(text)
+
+
+def _assert_contiguous_valid(spans: list[SpanInfo], text: str) -> None:
+    n = len(text)
+    prev = 0
+    for s in spans:
+        assert 0 <= s.start < s.end <= n
+        assert s.start == prev
+        prev = s.end
+    if spans:
+        assert spans[0].start == 0
+        assert spans[-1].end == n
+
+
+def test_segmenter_clamps_out_of_range_indices(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello world this is a long english sentence here right now today."
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", -100, 9999),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 1
+    _assert_contiguous_valid(spans, text)
+
+
+def test_segmenter_corrects_overlapping_out_of_order_spans(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello world how are you doing today my good friend over there now ok."
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", 0, 40),
+        FakeLanguageSpan("ENGLISH", 20, 30),
+        FakeLanguageSpan("ENGLISH", 35, 9999),
+    ])
+
+    spans = segmenter.segment(text)
+    _assert_contiguous_valid(spans, text)
+
+
+def test_segmenter_drops_inverted_and_zero_width_spans(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello world this is english text that is quite long enough here ok."
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", 10, 10),
+        FakeLanguageSpan("ENGLISH", 30, 20),
+        FakeLanguageSpan("ENGLISH", 0, 9999),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 1
+    _assert_contiguous_valid(spans, text)
+
+
+def test_segmenter_skips_non_integer_indices(tmp_settings, fake_detector):
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    text = "Hello world this is fine english content right here today friend."
+    fake_detector.script_spans([
+        FakeLanguageSpan("ENGLISH", None, 20),  # type: ignore[arg-type]
+        FakeLanguageSpan("ENGLISH", 0, 9999),
+    ])
+
+    spans = segmenter.segment(text)
+    assert len(spans) == 1
+    _assert_contiguous_valid(spans, text)

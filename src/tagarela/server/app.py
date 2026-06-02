@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import threading
 import time
 from collections import OrderedDict
@@ -26,6 +27,39 @@ from tagarela.server.synth import (
     detect_spans,
     stream_speech,
 )
+
+STREAM_QUEUE_MAX_CHUNKS = 8
+_WAIT_TIMEOUT = 0.05
+_DONE = object()
+
+
+def _queue_put(
+    out_q: queue.Queue[object],
+    item: object,
+    *,
+    token: CancelToken,
+    consumer_closed: threading.Event,
+    abort_on_cancel: bool,
+) -> bool:
+    """Put *item* on *out_q*, polling so cancellation can preempt a full queue.
+
+    Returns ``True`` if the item was enqueued, ``False`` if it was abandoned
+    because the consumer went away (``consumer_closed``) or, when
+    *abort_on_cancel* is set, because the request was cancelled.  The terminal
+    ``_DONE`` sentinel is enqueued with ``abort_on_cancel=False`` so the
+    consumer is always notified unless it has already disconnected.
+    """
+
+    while True:
+        if consumer_closed.is_set():
+            return False
+        if abort_on_cancel and token.is_set():
+            return False
+        try:
+            out_q.put(item, timeout=_WAIT_TIMEOUT)
+            return True
+        except queue.Full:
+            continue
 
 
 class _FakeEngine:
@@ -94,7 +128,7 @@ def create_app(
                 segmenter = Segmenter(settings)
 
     app = FastAPI()
-    active_tokens: dict[str, CancelToken] = {}
+    active_request: tuple[str, CancelToken] | None = None
     request_status: OrderedDict[str, SpeakStatusResponse] = OrderedDict()
     registry_lock = threading.Lock()
     synth_lock = threading.Lock()
@@ -116,10 +150,35 @@ def create_app(
             )
         )
 
+    def record_cancelled(request_id: str) -> None:
+        record_status(
+            SpeakStatusResponse(
+                request_id=request_id,
+                state="cancelled",
+                error=ErrorResponse(
+                    code=ErrorCode.CANCELLED.value,
+                    message="request cancelled",
+                ),
+            )
+        )
+
+    def record_terminal_exception(request_id: str, exc: BaseException) -> None:
+        from tagarela.server.engine import GpuOomError, ModelNotReadyError
+
+        if isinstance(exc, GpuOomError):
+            record_error(request_id, ErrorCode.GPU_OOM.value, str(exc))
+        elif isinstance(exc, ModelNotReadyError):
+            record_error(request_id, ErrorCode.MODEL_NOT_READY.value, str(exc))
+        else:
+            record_error(request_id, "UNKNOWN", str(exc))
+
     def unregister(request_id: str, token: CancelToken) -> None:
+        nonlocal active_request
         with registry_lock:
-            if active_tokens.get(request_id) is token:
-                del active_tokens[request_id]
+            if active_request is not None:
+                active_id, active_token = active_request
+                if active_id == request_id and active_token is token:
+                    active_request = None
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -141,6 +200,17 @@ def create_app(
 
     @app.post("/speak", response_model=None)
     def speak(request: SpeakRequest) -> Response:
+        nonlocal active_request
+        if len(request.text) > settings.server.max_text_length:
+            error = ErrorResponse(
+                code=ErrorCode.TEXT_TOO_LONG.value,
+                message=f"text exceeds max length of {settings.server.max_text_length}",
+            )
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content=error.model_dump(),
+            )
+
         if not request.text.strip():
             error = ErrorResponse(
                 code=ErrorCode.EMPTY_TEXT.value,
@@ -155,48 +225,101 @@ def create_app(
 
         token = CancelToken()
         with registry_lock:
-            for active in active_tokens.values():
-                active.cancel()
-            active_tokens[request.request_id] = token
-            request_status[request.request_id] = SpeakStatusResponse(
-                request_id=request.request_id,
-                state="running",
+            duplicate = active_request is not None and active_request[0] == request.request_id
+            if not duplicate:
+                if active_request is not None:
+                    active_request[1].cancel()
+                active_request = (request.request_id, token)
+                request_status[request.request_id] = SpeakStatusResponse(
+                    request_id=request.request_id,
+                    state="running",
+                )
+                request_status.move_to_end(request.request_id)
+                while len(request_status) > max_status_entries:
+                    request_status.popitem(last=False)
+
+        if duplicate:
+            error = ErrorResponse(
+                code=ErrorCode.DUPLICATE_REQUEST_ID.value,
+                message=f"request_id {request.request_id!r} is already in flight",
             )
-            request_status.move_to_end(request.request_id)
-            while len(request_status) > max_status_entries:
-                request_status.popitem(last=False)
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content=error.model_dump(),
+            )
 
         def body() -> Iterator[bytes]:
-            from tagarela.server.engine import GpuOomError, ModelNotReadyError
+            out_q: queue.Queue[object] = queue.Queue(maxsize=STREAM_QUEUE_MAX_CHUNKS)
+            consumer_closed = threading.Event()
+            worker_exc: BaseException | None = None
+            disconnected = False
+
+            def synth_worker() -> None:
+                nonlocal worker_exc
+                have_lock = False
+                try:
+                    while not (consumer_closed.is_set() or token.is_set()):
+                        have_lock = synth_lock.acquire(timeout=_WAIT_TIMEOUT)
+                        if have_lock:
+                            break
+                    if not have_lock:
+                        return
+
+                    for chunk in stream_speech(segmenter, engine, request, settings, token):
+                        if not _queue_put(
+                            out_q,
+                            chunk,
+                            token=token,
+                            consumer_closed=consumer_closed,
+                            abort_on_cancel=True,
+                        ):
+                            return
+                except BaseException as exc:  # noqa: BLE001
+                    worker_exc = exc
+                finally:
+                    if have_lock:
+                        synth_lock.release()
+                    _queue_put(
+                        out_q,
+                        _DONE,
+                        token=token,
+                        consumer_closed=consumer_closed,
+                        abort_on_cancel=False,
+                    )
+
+            worker = threading.Thread(
+                target=synth_worker,
+                name=f"tagarela-synth-{request.request_id}",
+                daemon=True,
+            )
+            worker.start()
 
             try:
-                with synth_lock:
-                    yield from stream_speech(segmenter, engine, request, settings, token)
-            except GpuOomError as exc:
-                record_error(request.request_id, ErrorCode.GPU_OOM.value, str(exc))
-            except ModelNotReadyError as exc:
-                record_error(request.request_id, ErrorCode.MODEL_NOT_READY.value, str(exc))
-            except Exception as exc:
-                record_error(request.request_id, "UNKNOWN", str(exc))
-            else:
-                if token.is_set():
-                    record_status(
-                        SpeakStatusResponse(
-                            request_id=request.request_id,
-                            state="cancelled",
-                            error=ErrorResponse(
-                                code=ErrorCode.CANCELLED.value,
-                                message="request cancelled",
-                            ),
-                        )
-                    )
+                while True:
+                    item = out_q.get()
+                    if item is _DONE:
+                        break
+                    if token.is_set():
+                        continue
+                    yield item  # type: ignore[misc]
+            except GeneratorExit:
+                disconnected = True
+                raise
+            finally:
+                was_cancelled = token.is_set()
+                consumer_closed.set()
+                token.cancel()
+                worker.join()
+                unregister(request.request_id, token)
+
+                if worker_exc is not None:
+                    record_terminal_exception(request.request_id, worker_exc)
+                elif disconnected or was_cancelled:
+                    record_cancelled(request.request_id)
                 else:
                     record_status(
                         SpeakStatusResponse(request_id=request.request_id, state="completed")
                     )
-            finally:
-                token.cancel()
-                unregister(request.request_id, token)
 
         return StreamingResponse(
             body(),

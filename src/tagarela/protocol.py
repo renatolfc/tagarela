@@ -63,10 +63,12 @@ class ErrorCode(str, Enum):
     """Canonical error codes shared by client and server."""
 
     EMPTY_TEXT = "EMPTY_TEXT"
+    TEXT_TOO_LONG = "TEXT_TOO_LONG"
     NO_VOICE_FOR_LANGUAGE = "NO_VOICE_FOR_LANGUAGE"
     GPU_OOM = "GPU_OOM"
     MODEL_NOT_READY = "MODEL_NOT_READY"
     CANCELLED = "CANCELLED"
+    DUPLICATE_REQUEST_ID = "DUPLICATE_REQUEST_ID"
 
 
 EMPTY_TEXT = ErrorCode.EMPTY_TEXT
