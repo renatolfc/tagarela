@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import os
+import sys
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from tagarela.cli import _default_socket_path, main
+
+ALL_SUBCOMMANDS = [
+    "serve",
+    "speak",
+    "pause",
+    "resume",
+    "stop",
+    "speed",
+    "warmup",
+    "doctor",
+    "read-epub",
+]
+
+
+def test_top_level_help_exits_zero():
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--help"])
+    assert exc_info.value.code == 0
+
+
+@pytest.mark.parametrize("cmd", ALL_SUBCOMMANDS)
+def test_subcommand_help_exits_zero(cmd: str):
+    with pytest.raises(SystemExit) as exc_info:
+        main([cmd, "--help"])
+    assert exc_info.value.code == 0
+
+
+def test_no_subcommand_returns_zero():
+    assert main([]) == 0
+
+
+def test_torch_not_imported():
+    assert "torch" not in sys.modules
+    assert "kokoro" not in sys.modules
+
+
+def test_pause_calls_player_pause():
+    mock_player = MagicMock()
+    mock_player.pause.return_value = {"error": "success"}
+
+    with patch("tagarela.cli._connect_player", return_value=mock_player):
+        result = main(["pause"])
+
+    assert result == 0
+    mock_player.pause.assert_called_once()
+
+
+def test_resume_calls_player_resume():
+    mock_player = MagicMock()
+    mock_player.resume.return_value = {"error": "success"}
+
+    with patch("tagarela.cli._connect_player", return_value=mock_player):
+        result = main(["resume"])
+
+    assert result == 0
+    mock_player.resume.assert_called_once()
+
+
+def test_stop_calls_player_stop():
+    mock_player = MagicMock()
+    mock_player.stop.return_value = {"error": "success"}
+
+    with patch("tagarela.cli._connect_player", return_value=mock_player):
+        result = main(["stop"])
+
+    assert result == 0
+    mock_player.stop.assert_called_once()
+
+
+def test_speed_calls_player_set_speed():
+    mock_player = MagicMock()
+    mock_player.set_speed.return_value = {"error": "success"}
+
+    with patch("tagarela.cli._connect_player", return_value=mock_player):
+        result = main(["speed", "1.5"])
+
+    assert result == 0
+    mock_player.set_speed.assert_called_once_with(1.5)
+
+
+def test_pause_error_returns_nonzero():
+    mock_player = MagicMock()
+    mock_player.pause.side_effect = RuntimeError("no session")
+
+    with patch("tagarela.cli._connect_player", return_value=mock_player):
+        result = main(["pause"])
+
+    assert result == 1
+
+
+def test_serve_no_server_package_returns_one(capsys):
+    with patch.dict(sys.modules, {"tagarela.server": None, "tagarela.server.app": None}):
+        result = main(["serve"])
+    assert result == 1
+    captured = capsys.readouterr()
+    assert "server package not available" in captured.err
+
+
+def test_speak_placeholder_returns_zero(capsys):
+    result = main(["speak"])
+    assert result == 0
+    captured = capsys.readouterr()
+    assert "not yet implemented" in captured.out
+
+
+def test_doctor_placeholder_returns_zero(capsys):
+    result = main(["doctor"])
+    assert result == 0
+    captured = capsys.readouterr()
+    assert "not yet implemented" in captured.out
+
+
+def test_read_epub_placeholder_returns_zero(capsys, tmp_path):
+    epub = tmp_path / "book.epub"
+    epub.touch()
+    result = main(["read-epub", str(epub)])
+    assert result == 0
+    captured = capsys.readouterr()
+    assert "not yet implemented" in captured.out
+
+
+def test_read_epub_with_chapter(capsys, tmp_path):
+    epub = tmp_path / "book.epub"
+    epub.touch()
+    result = main(["read-epub", str(epub), "--chapter", "3"])
+    assert result == 0
+
+
+def test_speak_with_source_and_speed(capsys):
+    result = main(["speak", "--source", "clipboard", "--speed", "1.2"])
+    assert result == 0
+
+
+def test_speed_missing_arg_exits_nonzero():
+    with pytest.raises(SystemExit) as exc_info:
+        main(["speed"])
+    assert exc_info.value.code != 0
+
+
+def test_default_socket_path_xdg(monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1234")
+    assert _default_socket_path() == "/run/user/1234/tagarela.sock"
+
+
+def test_default_socket_path_fallback(monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    uid = os.getuid()
+    assert _default_socket_path() == f"/tmp/tagarela-{uid}.sock"
