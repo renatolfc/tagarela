@@ -131,8 +131,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _cmd_speak(args: argparse.Namespace) -> int:
-    print(f"tagarela speak: not yet implemented (source={args.source!r}, speed={args.speed!r})")
-    return 0
+    from tagarela.client.speak import run_speak  # noqa: PLC0415
+    from tagarela.config import load_settings  # noqa: PLC0415
+
+    settings = load_settings(args.config)
+    return run_speak(settings, source=args.source, speed=args.speed)
 
 
 def _cmd_warmup(args: argparse.Namespace) -> int:
@@ -149,8 +152,9 @@ def _cmd_warmup(args: argparse.Namespace) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    print("tagarela doctor: not yet implemented")
-    return 0
+    from tagarela.client.doctor import run_doctor  # noqa: PLC0415
+
+    return run_doctor()
 
 
 def _cmd_read_epub(args: argparse.Namespace) -> int:

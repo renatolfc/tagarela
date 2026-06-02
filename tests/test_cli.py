@@ -105,18 +105,24 @@ def test_serve_no_server_package_returns_one(capsys):
     assert "server package not available" in captured.err
 
 
-def test_speak_placeholder_returns_zero(capsys):
-    result = main(["speak"])
+def test_speak_dispatches_to_run_speak():
+    captured_kwargs = {}
+
+    def fake_run_speak(settings, *, source, speed):
+        captured_kwargs["source"] = source
+        captured_kwargs["speed"] = speed
+        return 0
+
+    with patch("tagarela.client.speak.run_speak", fake_run_speak):
+        result = main(["speak", "--source", "primary", "--speed", "1.5"])
     assert result == 0
-    captured = capsys.readouterr()
-    assert "not yet implemented" in captured.out
+    assert captured_kwargs == {"source": "primary", "speed": 1.5}
 
 
-def test_doctor_placeholder_returns_zero(capsys):
-    result = main(["doctor"])
+def test_doctor_dispatches_to_run_doctor():
+    with patch("tagarela.client.doctor.run_doctor", lambda: 0) as _:
+        result = main(["doctor"])
     assert result == 0
-    captured = capsys.readouterr()
-    assert "not yet implemented" in captured.out
 
 
 def test_read_epub_placeholder_returns_zero(capsys, tmp_path):
@@ -135,9 +141,18 @@ def test_read_epub_with_chapter(capsys, tmp_path):
     assert result == 0
 
 
-def test_speak_with_source_and_speed(capsys):
-    result = main(["speak", "--source", "clipboard", "--speed", "1.2"])
+def test_speak_with_source_and_speed():
+    seen = {}
+
+    def fake_run_speak(settings, *, source, speed):
+        seen["source"] = source
+        seen["speed"] = speed
+        return 0
+
+    with patch("tagarela.client.speak.run_speak", fake_run_speak):
+        result = main(["speak", "--source", "clipboard", "--speed", "1.2"])
     assert result == 0
+    assert seen == {"source": "clipboard", "speed": 1.2}
 
 
 def test_speed_missing_arg_exits_nonzero():
