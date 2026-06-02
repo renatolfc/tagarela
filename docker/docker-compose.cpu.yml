@@ -1,0 +1,31 @@
+# =============================================================================
+# tagarela TTS — CPU-only server compose
+#
+# Same split architecture as docker-compose.yml, but runs the CPU image
+# (docker/Dockerfile.cpu). No nvidia-container-toolkit, no GPU reservation —
+# runnable on any host with Docker.
+#
+# USAGE (from repo root):
+#   docker compose -f docker/docker-compose.cpu.yml up -d
+#
+# Or pull the prebuilt image instead of building:
+#   docker run -d -p 127.0.0.1:5111:5111 \
+#     -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
+#     ghcr.io/renatolfc/tagarela:latest-cpu
+# =============================================================================
+
+services:
+  tts-backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cpu
+    # Bind to loopback only — the server is unauthenticated and must not be
+    # exposed beyond localhost. To reach it from another host, use an SSH
+    # tunnel or place an authenticating reverse proxy in front of it.
+    ports:
+      - "127.0.0.1:5111:5111"
+    volumes:
+      - type: bind
+        source: ${HOME}/.cache/huggingface
+        target: /root/.cache/huggingface
+    restart: unless-stopped

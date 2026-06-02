@@ -1,0 +1,77 @@
+# =============================================================================
+# tagarela TTS — CPU-only server image
+#
+# Build context: repo root (the directory containing pyproject.toml and src/).
+# Expected invocation (from repo root):
+#   docker build -f docker/Dockerfile.cpu -t tagarela-tts:cpu .
+# Or via docker-compose (see docker/docker-compose.cpu.yml which sets context: ..).
+#
+# WHY A SEPARATE CPU IMAGE:
+#   The GPU image (docker/Dockerfile) is built on the ~7.7 GB CUDA base. Most
+#   users without a recent NVIDIA GPU don't need any of that. Kokoro-82M runs
+#   comfortably on a modern multi-core CPU, so this image ships CPU-only torch
+#   on a slim Python base — an order of magnitude smaller and runnable anywhere.
+#
+# SPLIT-ARCHITECTURE NOTE:
+#   This image contains ONLY the server (Kokoro model, lingua detector,
+#   FastAPI/uvicorn endpoint). Audio playback (mpv) and clipboard tooling
+#   (xclip/wl-clipboard) are intentionally absent — those run on the HOST
+#   via `tagarela speak` which calls localhost:5111.
+# =============================================================================
+
+FROM python:3.12-slim
+
+# ---------------------------------------------------------------------------
+# System dependencies:
+#   - espeak-ng  : required by Kokoro for phonemization.
+#   - libsndfile1: runtime shared library required by soundfile.
+# Install and clean up in a single layer to minimise image size.
+# ---------------------------------------------------------------------------
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends espeak-ng libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+# HuggingFace model cache location.
+# Mapped to the host cache volume in docker-compose.cpu.yml so model/voice
+# weights persist across container rebuilds and are NOT baked into the image.
+# ---------------------------------------------------------------------------
+ENV HF_HOME=/root/.cache/huggingface
+
+WORKDIR /app
+
+# ---------------------------------------------------------------------------
+# Install CPU-only torch FIRST from PyTorch's CPU wheel index.
+# The default PyPI torch wheel for linux bundles CUDA (multi-GB); pinning the
+# CPU index keeps this image lean. Installing torch before the package means
+# the subsequent `.[server]` resolve sees torch>=2.7 already satisfied and
+# will NOT pull the CUDA build.
+# ---------------------------------------------------------------------------
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+# ---------------------------------------------------------------------------
+# Copy only the files required for `pip install .[server]`.
+#   - pyproject.toml  — build metadata + dependency declaration
+#   - README.md       — referenced by pyproject.toml `readme = "README.md"`
+#   - src/            — the actual package source (setuptools where=["src"])
+# .dockerignore (at repo root) keeps .venv/, .git/, tests/, etc. out.
+# ---------------------------------------------------------------------------
+COPY pyproject.toml README.md ./
+COPY src/ src/
+
+# ---------------------------------------------------------------------------
+# Install the server extra. torch is already present (CPU build above), so pip
+# reuses it. --no-cache-dir keeps the layer lean.
+# ---------------------------------------------------------------------------
+RUN pip install --no-cache-dir ".[server]"
+
+# Server listens on this port inside the container.
+EXPOSE 5111
+
+# ---------------------------------------------------------------------------
+# Run the tagarela server.
+# --host 0.0.0.0 is ONLY acceptable inside the container; it makes the
+# process reachable via the Docker-published port. On the host the default
+# remains 127.0.0.1 (controlled by config/tagarela.toml or CLI defaults).
+# ---------------------------------------------------------------------------
+CMD ["tagarela", "serve", "--host", "0.0.0.0"]

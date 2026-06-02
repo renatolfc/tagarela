@@ -55,4 +55,6 @@ jobs:
           scandir: scripts
 
       - name: Validate docker compose config
-        run: docker compose -f docker/docker-compose.yml config >/dev/null
+        run: |
+          docker compose -f docker/docker-compose.yml config >/dev/null
+          docker compose -f docker/docker-compose.cpu.yml config >/dev/null

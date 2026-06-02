@@ -51,17 +51,40 @@ pip install tagarela-tts
 > select the CUDA build matched to your GPU — use the `uv sync --extra server`
 > path above for GPU servers, which routes torch through the correct CUDA index.
 
-### 3. GPU Docker (server only)
+### 3. Docker (server only)
 
 Run the backend in a container while keeping the client on your host for audio
-and clipboard access.
+and clipboard access. Two images are published to GHCR on each release:
 
-**Requirements**: `nvidia-container-toolkit` must be installed on the host. The
-image is built on CUDA 12.8 (for Blackwell / RTX 50-series support), so the host
-NVIDIA driver must support CUDA 12.8 or newer.
+| Image | Base | Use when |
+| --- | --- | --- |
+| `ghcr.io/renatolfc/tagarela:latest` | CUDA 12.8 (~8 GB) | You have an NVIDIA GPU (incl. Blackwell / RTX 50-series) |
+| `ghcr.io/renatolfc/tagarela:latest-cpu` | `python:3.12-slim` (~1.5 GB) | No GPU — Kokoro runs fine on a modern multi-core CPU |
+
+> Published images are **built but not GPU-tested in CI** (GitHub runners have no
+> GPU). The CPU image is smoke-tested; the GPU image's CUDA path is validated on
+> real hardware before release.
+
+**GPU** — requires `nvidia-container-toolkit` on the host, and a host NVIDIA
+driver supporting CUDA 12.8 or newer (the image is built on CUDA 12.8 for
+Blackwell / RTX 50-series support):
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d
+```
+
+**CPU** — no GPU or toolkit required, runnable anywhere:
+
+```bash
+docker compose -f docker/docker-compose.cpu.yml up -d
+```
+
+Or pull a prebuilt image directly:
+
+```bash
+docker run -d -p 127.0.0.1:5111:5111 \
+  -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
+  ghcr.io/renatolfc/tagarela:latest-cpu
 ```
 
 ## Quickstart
