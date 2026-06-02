@@ -49,6 +49,16 @@ class ErrorResponse(BaseModel):
     message: str
 
 
+class SpeakStatusResponse(BaseModel):
+    """Terminal status for a speak request."""
+
+    model_config = {"extra": "forbid"}
+
+    request_id: str
+    state: str
+    error: ErrorResponse | None = None
+
+
 class ErrorCode(str, Enum):
     """Canonical error codes shared by client and server."""
 
@@ -123,6 +133,7 @@ __all__ = [
     "SAMPLE_FORMAT",
     "SAMPLE_RATE",
     "SpeakRequest",
+    "SpeakStatusResponse",
     "SpanInfo",
     "decode_spans_header",
     "encode_spans_header",

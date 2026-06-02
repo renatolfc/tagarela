@@ -6,8 +6,9 @@ No torch or server/GPU imports.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator, Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -16,6 +17,7 @@ from tagarela.protocol import (
     ErrorResponse,
     SpanInfo,
     SpeakRequest,
+    SpeakStatusResponse,
     decode_spans_header,
 )
 
@@ -51,6 +53,34 @@ def _build_url(settings: Settings) -> str:
     return f"http://{host}:{port}/speak"
 
 
+def _build_status_url(settings: Settings, request_id: str) -> str:
+    host = settings.server.host
+    port = settings.server.port
+    return f"http://{host}:{port}/requests/{request_id}"
+
+
+def _raise_terminal_error(settings: Settings, client: httpx.Client, request_id: str) -> None:
+    try:
+        response = client.get(_build_status_url(settings, request_id))
+    except httpx.HTTPError:
+        return
+    if response.status_code == 404 or response.status_code >= 300:
+        return
+    try:
+        status_response = SpeakStatusResponse(**json.loads(response.content))
+    except Exception:
+        return
+    if status_response.state in {"error", "cancelled"} and status_response.error is not None:
+        raise ServerError(status_response.error.code, status_response.error.message)
+
+
+def _dump_request(request: SpeakRequest) -> dict[str, Any]:
+    dump = getattr(request, "model_dump", None)
+    if callable(dump):
+        return cast(dict[str, Any], dump())
+    return cast(dict[str, Any], request.dict())
+
+
 def stream_speak(
     settings: Settings,
     text: str,
@@ -69,7 +99,7 @@ def stream_speak(
         ServerError: For non-2xx responses carrying an ErrorResponse JSON body.
     """
     url = _build_url(settings)
-    payload = SpeakRequest(text=text, request_id=request_id, speed=speed).model_dump()
+    payload = _dump_request(SpeakRequest(text=text, request_id=request_id, speed=speed))
 
     try:
         with httpx.Client(timeout=timeout) as client:
@@ -77,7 +107,7 @@ def stream_speak(
                 if response.status_code >= 300:
                     body = response.read()
                     try:
-                        err = ErrorResponse.model_validate_json(body)
+                        err = ErrorResponse(**json.loads(body))
                         raise ServerError(err.code, err.message)
                     except Exception as exc:
                         if isinstance(exc, ServerError):
@@ -90,6 +120,7 @@ def stream_speak(
                     for chunk in response.iter_bytes():
                         if chunk:
                             yield chunk
+                    _raise_terminal_error(settings, client, request_id)
                 finally:
                     pass
     except httpx.ConnectError as exc:
@@ -129,7 +160,7 @@ def stream_speak_with_spans(
         ServerError: For non-2xx responses.
     """
     url = _build_url(settings)
-    payload = SpeakRequest(text=text, request_id=request_id, speed=speed).model_dump()
+    payload = _dump_request(SpeakRequest(text=text, request_id=request_id, speed=speed))
 
     try:
         client = httpx.Client(timeout=timeout)
@@ -152,7 +183,7 @@ def stream_speak_with_spans(
         body = response.read()
         client.close()
         try:
-            err = ErrorResponse.model_validate_json(body)
+            err = ErrorResponse(**json.loads(body))
             raise ServerError(err.code, err.message)
         except Exception as exc:
             if isinstance(exc, ServerError):
@@ -167,6 +198,7 @@ def stream_speak_with_spans(
             for chunk in response.iter_bytes():
                 if chunk:
                     yield chunk
+            _raise_terminal_error(settings, client, request_id)
         finally:
             response.close()
             client.close()

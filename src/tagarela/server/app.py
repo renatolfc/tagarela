@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Iterator
 from typing import Any
 
@@ -10,7 +11,14 @@ from fastapi import FastAPI, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from tagarela.config import Settings
-from tagarela.protocol import ErrorCode, ErrorResponse, SpanInfo, SpeakRequest, encode_spans_header
+from tagarela.protocol import (
+    ErrorCode,
+    ErrorResponse,
+    SpanInfo,
+    SpeakRequest,
+    SpeakStatusResponse,
+    encode_spans_header,
+)
 from tagarela.server.synth import (
     CancelToken,
     EngineProtocol,
@@ -87,8 +95,26 @@ def create_app(
 
     app = FastAPI()
     active_tokens: dict[str, CancelToken] = {}
+    request_status: OrderedDict[str, SpeakStatusResponse] = OrderedDict()
     registry_lock = threading.Lock()
     synth_lock = threading.Lock()
+    max_status_entries = 128
+
+    def record_status(status_response: SpeakStatusResponse) -> None:
+        with registry_lock:
+            request_status[status_response.request_id] = status_response
+            request_status.move_to_end(status_response.request_id)
+            while len(request_status) > max_status_entries:
+                request_status.popitem(last=False)
+
+    def record_error(request_id: str, code: str, message: str) -> None:
+        record_status(
+            SpeakStatusResponse(
+                request_id=request_id,
+                state="error",
+                error=ErrorResponse(code=code, message=message),
+            )
+        )
 
     def unregister(request_id: str, token: CancelToken) -> None:
         with registry_lock:
@@ -101,6 +127,17 @@ def create_app(
             "ready": bool(getattr(engine, "ready", False)),
             "device": str(getattr(engine, "device", "")),
         }
+
+    @app.get("/requests/{request_id}", response_model=SpeakStatusResponse)
+    def request_state(request_id: str) -> SpeakStatusResponse | JSONResponse:
+        with registry_lock:
+            status_response = request_status.get(request_id)
+        if status_response is None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"detail": "not found"},
+            )
+        return status_response
 
     @app.post("/speak", response_model=None)
     def speak(request: SpeakRequest) -> Response:
@@ -121,11 +158,42 @@ def create_app(
             for active in active_tokens.values():
                 active.cancel()
             active_tokens[request.request_id] = token
+            request_status[request.request_id] = SpeakStatusResponse(
+                request_id=request.request_id,
+                state="running",
+            )
+            request_status.move_to_end(request.request_id)
+            while len(request_status) > max_status_entries:
+                request_status.popitem(last=False)
 
         def body() -> Iterator[bytes]:
+            from tagarela.server.engine import GpuOomError, ModelNotReadyError
+
             try:
                 with synth_lock:
                     yield from stream_speech(segmenter, engine, request, settings, token)
+            except GpuOomError as exc:
+                record_error(request.request_id, ErrorCode.GPU_OOM.value, str(exc))
+            except ModelNotReadyError as exc:
+                record_error(request.request_id, ErrorCode.MODEL_NOT_READY.value, str(exc))
+            except Exception as exc:
+                record_error(request.request_id, "UNKNOWN", str(exc))
+            else:
+                if token.is_set():
+                    record_status(
+                        SpeakStatusResponse(
+                            request_id=request.request_id,
+                            state="cancelled",
+                            error=ErrorResponse(
+                                code=ErrorCode.CANCELLED.value,
+                                message="request cancelled",
+                            ),
+                        )
+                    )
+                else:
+                    record_status(
+                        SpeakStatusResponse(request_id=request.request_id, state="completed")
+                    )
             finally:
                 token.cancel()
                 unregister(request.request_id, token)

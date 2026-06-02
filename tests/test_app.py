@@ -130,6 +130,49 @@ def test_gpu_oom_during_synthesis_stream_is_truncated(tmp_settings: Settings) ->
     assert len(body) < full_size
 
 
+def test_gpu_oom_during_synthesis_records_terminal_status(tmp_settings: Settings) -> None:
+    client = TestClient(
+        create_app(tmp_settings, engine=_OomEngine(), segmenter=_OomSegmenter(tmp_settings)),
+        raise_server_exceptions=False,
+    )
+
+    response = client.post("/speak", json={"text": "hello", "request_id": "req-oom-status"})
+    status_response = client.get("/requests/req-oom-status")
+
+    assert response.status_code == 200
+    assert status_response.status_code == 200
+    payload = status_response.json()
+    assert payload["request_id"] == "req-oom-status"
+    assert payload["state"] == "error"
+    assert payload["error"]["code"] == "GPU_OOM"
+
+
+def test_completed_synthesis_records_terminal_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_settings: Settings
+) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    client = TestClient(create_app(tmp_settings))
+
+    response = client.post("/speak", json={"text": "hello", "request_id": "req-done"})
+    status_response = client.get("/requests/req-done")
+
+    assert response.status_code == 200
+    assert status_response.status_code == 200
+    assert status_response.json() == {"request_id": "req-done", "state": "completed", "error": None}
+
+
+def test_unknown_request_status_returns_404(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_settings: Settings,
+) -> None:
+    monkeypatch.setenv("TAGARELA_FAKE_ENGINE", "1")
+    client = TestClient(create_app(tmp_settings))
+
+    response = client.get("/requests/missing")
+
+    assert response.status_code == 404
+
+
 def test_cancel_token_cancels_in_flight_request_via_registry(
     monkeypatch: pytest.MonkeyPatch, tmp_settings: Settings
 ) -> None:
@@ -155,3 +198,7 @@ def test_cancel_token_cancels_in_flight_request_via_registry(
     assert not t.is_alive()
     full_chunks = 40
     assert sum(collected) < full_chunks * 4096 + 44
+    status_response = client.get("/requests/r1")
+    assert status_response.status_code == 200
+    assert status_response.json()["state"] == "cancelled"
+    assert status_response.json()["error"]["code"] == "CANCELLED"

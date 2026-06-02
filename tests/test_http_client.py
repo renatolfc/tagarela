@@ -41,8 +41,29 @@ def _free_port() -> int:
 
 
 class _StreamingHandler(BaseHTTPRequestHandler):
+    statuses: dict[str, dict[str, object]] = {}
+
     def log_message(self, *args: object) -> None:  # noqa: ANN002
         pass
+
+    def do_GET(self) -> None:
+        prefix = "/requests/"
+        if not self.path.startswith(prefix):
+            self.send_response(404)
+            self.end_headers()
+            return
+        request_id = self.path.removeprefix(prefix)
+        status = self.__class__.statuses.get(request_id)
+        if status is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        body = json.dumps(status).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self) -> None:
         if self.path == "/speak":
@@ -223,3 +244,113 @@ def test_stream_speak_with_spans_missing_header_returns_empty_spans() -> None:
         assert b"audiodata" in b"".join(audio_iter)
     finally:
         srv.shutdown()
+
+
+def test_stream_speak_terminal_error_raises_server_error() -> None:
+    class StatusErrorHandler(_StreamingHandler):
+        statuses = {
+            "req-terminal-oom": {
+                "request_id": "req-terminal-oom",
+                "state": "error",
+                "error": {"code": "GPU_OOM", "message": "CUDA out of memory"},
+            }
+        }
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StatusErrorHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        settings = _make_settings(srv_port)
+        with pytest.raises(ServerError) as exc_info:
+            list(stream_speak(settings, "hello", "req-terminal-oom"))
+        assert exc_info.value.code == "GPU_OOM"
+        assert "out of memory" in exc_info.value.message
+    finally:
+        srv.shutdown()
+
+
+def test_stream_speak_with_spans_terminal_cancelled_raises_server_error() -> None:
+    class StatusCancelledHandler(_StreamingHandler):
+        statuses = {
+            "req-terminal-cancelled": {
+                "request_id": "req-terminal-cancelled",
+                "state": "cancelled",
+                "error": {"code": "CANCELLED", "message": "request cancelled"},
+            }
+        }
+
+        def do_POST(self) -> None:
+            self.path = "/speak_with_spans"
+            super().do_POST()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StatusCancelledHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        settings = _make_settings(srv_port)
+        spans, audio_iter = stream_speak_with_spans(settings, "hello", "req-terminal-cancelled")
+        assert len(spans) == 1
+        with pytest.raises(ServerError) as exc_info:
+            b"".join(audio_iter)
+        assert exc_info.value.code == "CANCELLED"
+    finally:
+        srv.shutdown()
+
+
+def test_stream_speak_with_spans_terminal_generic_error_raises_server_error() -> None:
+    class StatusGenericErrorHandler(_StreamingHandler):
+        statuses = {
+            "req-terminal-unknown": {
+                "request_id": "req-terminal-unknown",
+                "state": "error",
+                "error": {"code": "UNKNOWN", "message": "boom"},
+            }
+        }
+
+        def do_POST(self) -> None:
+            self.path = "/speak_with_spans"
+            super().do_POST()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StatusGenericErrorHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        settings = _make_settings(srv_port)
+        _spans, audio_iter = stream_speak_with_spans(settings, "hello", "req-terminal-unknown")
+        with pytest.raises(ServerError) as exc_info:
+            b"".join(audio_iter)
+        assert exc_info.value.code == "UNKNOWN"
+        assert exc_info.value.message == "boom"
+    finally:
+        srv.shutdown()
+
+
+def test_stream_speak_terminal_completed_does_not_raise() -> None:
+    class StatusCompletedHandler(_StreamingHandler):
+        statuses = {
+            "req-terminal-completed": {
+                "request_id": "req-terminal-completed",
+                "state": "completed",
+                "error": None,
+            }
+        }
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StatusCompletedHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        settings = _make_settings(srv_port)
+        chunks = list(stream_speak(settings, "hello", "req-terminal-completed"))
+        assert chunks
+    finally:
+        srv.shutdown()
+
+
+def test_stream_speak_missing_terminal_status_does_not_raise(streaming_server: int) -> None:
+    settings = _make_settings(streaming_server)
+    chunks = list(stream_speak(settings, "hello", "req-status-missing"))
+    assert chunks
