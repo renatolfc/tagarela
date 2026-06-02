@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    import tomllib
+    import tomllib  # pyright: ignore[reportMissingImports]
 except ModuleNotFoundError:  # pragma: no cover - py3.10 fallback
     import tomli as tomllib  # pyright: ignore[reportMissingImports]
 
