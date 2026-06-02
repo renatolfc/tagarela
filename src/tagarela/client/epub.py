@@ -8,6 +8,7 @@ on the client side without any server/GPU dependencies.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -20,6 +21,12 @@ __all__ = [
     "chapter_text",
     "EpubToolError",
 ]
+
+_SUBPROCESS_TIMEOUT = 120
+
+
+def _safe_input_path(path: str) -> str:
+    return os.path.abspath(path)
 
 
 class EpubToolError(RuntimeError):
@@ -51,10 +58,11 @@ def _require_tool() -> str:
 def _pandoc_json(path: str) -> dict[str, Any]:
     assert _PANDOC is not None
     result = subprocess.run(
-        [_PANDOC, path, "-t", "json"],
+        [_PANDOC, _safe_input_path(path), "-t", "json"],
         capture_output=True,
         check=True,
         text=True,
+        timeout=_SUBPROCESS_TIMEOUT,
     )
     data: dict[str, Any] = json.loads(result.stdout)
     return data
@@ -63,10 +71,11 @@ def _pandoc_json(path: str) -> dict[str, Any]:
 def _pandoc_plain(path: str) -> str:
     assert _PANDOC is not None
     result = subprocess.run(
-        [_PANDOC, path, "-t", "plain"],
+        [_PANDOC, _safe_input_path(path), "-t", "plain"],
         capture_output=True,
         check=True,
         text=True,
+        timeout=_SUBPROCESS_TIMEOUT,
     )
     return result.stdout
 
@@ -104,6 +113,7 @@ def _render_blocks_plain(
         capture_output=True,
         check=True,
         text=True,
+        timeout=_SUBPROCESS_TIMEOUT,
     )
     return proc.stdout
 
@@ -162,7 +172,7 @@ def _pandoc_chapters(path: str) -> tuple[list[str], list[str]]:
         try:
             raw = _render_blocks_plain(cb, api_version, meta)
             chapter_texts.append(_normalize(raw))
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             chapter_texts.append("")
 
     return chapter_titles, chapter_texts
@@ -173,10 +183,11 @@ def _ebook_convert_plain(path: str) -> str:
     with tempfile.TemporaryDirectory() as tmpdir:
         out = Path(tmpdir) / "out.txt"
         subprocess.run(
-            [_EBOOK_CONVERT, path, str(out)],
+            [_EBOOK_CONVERT, _safe_input_path(path), str(out)],
             capture_output=True,
             check=True,
             text=True,
+            timeout=_SUBPROCESS_TIMEOUT,
         )
         return out.read_text(errors="replace")
 
@@ -223,7 +234,12 @@ def _load(path: str) -> tuple[list[str], list[str]]:
     if path in _cache:
         return _cache[path]
     tool = _require_tool()
-    result = _pandoc_chapters(path) if tool == "pandoc" else _calibre_chapters(path)
+    try:
+        result = _pandoc_chapters(path) if tool == "pandoc" else _calibre_chapters(path)
+    except subprocess.TimeoutExpired as exc:
+        raise EpubToolError(
+            f"epub conversion timed out after {_SUBPROCESS_TIMEOUT}s: {path}"
+        ) from exc
     _cache[path] = result
     return result
 

@@ -167,7 +167,8 @@ class MpvPlayer:
             except (FileNotFoundError, ConnectionRefusedError):
                 time.sleep(_CONNECT_DELAY)
         if not connected:
-            self._proc.kill()
+            ipc.close()
+            self._teardown_process()
             raise RuntimeError(
                 f"Could not connect to mpv IPC socket at {self._socket_path!r} "
                 f"after {_CONNECT_RETRIES} retries."
@@ -186,9 +187,39 @@ class MpvPlayer:
             else:
                 for chunk in byte_iter:
                     self._proc.stdin.write(chunk)
+        except BaseException:
+            self._teardown_process()
+            raise
         finally:
+            if self._proc is not None and self._proc.stdin is not None:
+                try:
+                    self._proc.stdin.close()
+                except OSError:
+                    pass
+
+    def _teardown_process(self) -> None:
+        """Reap the mpv process and unlink its IPC socket after a failure.
+
+        Used only on error paths (failed IPC connect, mid-stream write
+        error).  Successful streaming intentionally leaves mpv running so it
+        can keep playing from its buffer after stdin closes.
+        """
+        if self._ipc is not None:
+            self._ipc.close()
+            self._ipc = None
+        if self._proc is not None:
+            self._proc.kill()
             try:
-                self._proc.stdin.close()
+                self._proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            self._proc = None
+        self._unlink_socket()
+
+    def _unlink_socket(self) -> None:
+        if os.path.exists(self._socket_path):
+            try:
+                os.unlink(self._socket_path)
             except OSError:
                 pass
 

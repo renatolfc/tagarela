@@ -29,6 +29,8 @@ __all__ = [
     "ClipboardBackend",
 ]
 
+_CLIPBOARD_TIMEOUT = 10
+
 
 class CaptureBackendError(RuntimeError):
     """Raised when the required clipboard tool is not installed."""
@@ -157,7 +159,16 @@ def get_text(source: str) -> str:
     backend = _backend_for_session()
     cmd = _build_command(backend, source)
 
-    result = subprocess.run(cmd, capture_output=True, text=True)  # noqa: S603
+    try:
+        result = subprocess.run(  # noqa: S603
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_CLIPBOARD_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return ""
 
     if result.returncode != 0:
         return ""

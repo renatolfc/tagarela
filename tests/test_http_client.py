@@ -354,3 +354,50 @@ def test_stream_speak_missing_terminal_status_does_not_raise(streaming_server: i
     settings = _make_settings(streaming_server)
     chunks = list(stream_speak(settings, "hello", "req-status-missing"))
     assert chunks
+
+
+def test_stream_speak_with_spans_header_failure_closes_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If span-header processing fails, the response and client must be closed.
+
+    Regression for a resource leak where an exception raised after the eager
+    ``client.send(stream=True)`` (but before returning the audio iterator) left
+    the httpx connection open because nothing closed it.
+    """
+    import httpx
+
+    from tagarela.client import http_client
+
+    class SpanHandler(_StreamingHandler):
+        def do_POST(self) -> None:
+            self.path = "/speak_with_spans"
+            super().do_POST()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), SpanHandler)
+    srv_port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+
+    created: list[httpx.Client] = []
+    real_client_cls = httpx.Client
+
+    class _TrackingClient(real_client_cls):  # type: ignore[misc, valid-type]
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            created.append(self)
+
+    def _boom(_raw: str) -> list[SpanInfo]:
+        raise ValueError("malformed spans header")
+
+    monkeypatch.setattr(http_client.httpx, "Client", _TrackingClient)
+    monkeypatch.setattr(http_client, "decode_spans_header", _boom)
+
+    try:
+        settings = _make_settings(srv_port)
+        with pytest.raises(ValueError, match="malformed spans header"):
+            stream_speak_with_spans(settings, "hello", "req-leak")
+        assert created, "expected an httpx.Client to be constructed"
+        assert all(c.is_closed for c in created)
+    finally:
+        srv.shutdown()

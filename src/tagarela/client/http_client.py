@@ -179,19 +179,23 @@ def stream_speak_with_spans(
             "Is it running? Start it with: tagarela serve"
         ) from exc
 
-    if response.status_code >= 300:
-        body = response.read()
-        client.close()
-        try:
-            err = ErrorResponse(**json.loads(body))
-            raise ServerError(err.code, err.message)
-        except Exception as exc:
-            if isinstance(exc, ServerError):
-                raise
-            raise ServerError("UNKNOWN", f"HTTP {response.status_code}") from exc
+    try:
+        if response.status_code >= 300:
+            body = response.read()
+            try:
+                err = ErrorResponse(**json.loads(body))
+                raise ServerError(err.code, err.message)
+            except Exception as exc:
+                if isinstance(exc, ServerError):
+                    raise
+                raise ServerError("UNKNOWN", f"HTTP {response.status_code}") from exc
 
-    raw_spans = response.headers.get(_SPANS_HEADER, "")
-    spans: list[SpanInfo] = decode_spans_header(raw_spans) if raw_spans else []
+        raw_spans = response.headers.get(_SPANS_HEADER, "")
+        spans: list[SpanInfo] = decode_spans_header(raw_spans) if raw_spans else []
+    except BaseException:
+        response.close()
+        client.close()
+        raise
 
     def _iter() -> Iterator[bytes]:
         try:
