@@ -1,1 +1,45 @@
-# Filled in Task 2
+# tagarela configuration example
+
+[server]
+host = "127.0.0.1"
+port = 5111
+
+[detection]
+min_relative_distance = 0.0
+low_accuracy = false
+min_span_words = 3
+
+[audio]
+# Uses XDG_CACHE_HOME if set, otherwise ~/.cache/tagarela
+cache_dir = "~/.cache/tagarela"
+
+[mpv]
+# Extra command-line arguments passed to mpv
+extra_args = []
+
+default_language = "portuguese"
+
+[voices.portuguese]
+lang_code = "p"
+voice = "pf_dora"
+speed = 1.0
+
+[voices.english]
+lang_code = "a"
+voice = "af_heart"
+speed = 1.0
+
+[voices.french]
+lang_code = "f"
+voice = "ff_siwis"
+speed = 1.0
+
+[voices.spanish]
+lang_code = "e"
+voice = "ef_dora"
+speed = 1.0
+
+[voices.italian]
+lang_code = "i"
+voice = "if_sara"
+speed = 1.0
