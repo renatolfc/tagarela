@@ -20,6 +20,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 VENV_DIR="${REPO_ROOT}/.venv"
+LOCAL_BIN="${HOME}/.local/bin"
 SYSTEMD_SERVICE_SRC="${REPO_ROOT}/integrations/systemd/tagarela-server.service"
 SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
 
@@ -148,6 +149,34 @@ fi
 success "pip install complete."
 
 # ---------------------------------------------------------------------------
+# Symlink the CLI onto the user's PATH (~/.local/bin)
+# ---------------------------------------------------------------------------
+mkdir -p "${LOCAL_BIN}"
+CLI_LINK="${LOCAL_BIN}/tagarela"
+ln -sf "${VENV_DIR}/bin/tagarela" "${CLI_LINK}"
+success "Symlinked CLI: ${CLI_LINK} -> ${VENV_DIR}/bin/tagarela"
+
+case ":${PATH}:" in
+  *":${LOCAL_BIN}:"*)
+    ON_PATH=true
+    info "${LOCAL_BIN} is on your PATH — you can run 'tagarela' from anywhere."
+    ;;
+  *)
+    ON_PATH=false
+    warn "${LOCAL_BIN} is NOT on your PATH, so 'tagarela' won't be found directly."
+    warn "Add it to your shell profile, e.g.:"
+    warn "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc && exec \$SHELL"
+    warn "Until then, invoke ${CLI_LINK} or ${VENV_DIR}/bin/tagarela directly."
+    ;;
+esac
+
+if [[ "${ON_PATH}" == "true" ]]; then
+  TAGARELA_CMD="tagarela"
+else
+  TAGARELA_CMD="${VENV_DIR}/bin/tagarela"
+fi
+
+# ---------------------------------------------------------------------------
 # Warmup (server install only)
 # ---------------------------------------------------------------------------
 if [[ "${CLIENT_ONLY}" == "false" && "${NO_WARMUP}" == "false" ]]; then
@@ -193,12 +222,16 @@ else
   echo " Mode:    server + client"
 fi
 echo " Venv:    ${VENV_DIR}"
+echo " CLI:     ${CLI_LINK} -> ${VENV_DIR}/bin/tagarela"
+if [[ "${ON_PATH}" != "true" ]]; then
+  echo " PATH:    ${LOCAL_BIN} is NOT on PATH (add it to use 'tagarela' directly)"
+fi
 echo ""
 echo " Next steps:"
 if [[ "${CLIENT_ONLY}" == "false" ]]; then
-  echo "   Start the server:  .venv/bin/tagarela serve"
+  echo "   Start the server:  ${TAGARELA_CMD} serve"
 fi
-echo "   Speak some text:   echo 'Hello!' | .venv/bin/tagarela speak"
+echo "   Speak some text:   echo 'Hello!' | ${TAGARELA_CMD} speak"
 if [[ "${INSTALL_SYSTEMD}" == "true" ]]; then
   echo "   Systemd unit:      systemctl --user enable --now tagarela-server"
 fi
