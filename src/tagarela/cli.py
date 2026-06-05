@@ -55,6 +55,38 @@ def _make_parser() -> argparse.ArgumentParser:
         help="Playback speed multiplier",
     )
 
+    synth_p = subparsers.add_parser(
+        "synth",
+        help="Synthesize text to audio on stdout (for speech-dispatcher; server must be running)",
+    )
+    synth_p.add_argument(
+        "--source",
+        choices=["stdin", "primary", "clipboard"],
+        default="stdin",
+        help="Text source (default: stdin)",
+    )
+    synth_speed = synth_p.add_mutually_exclusive_group()
+    synth_speed.add_argument(
+        "--speed",
+        type=float,
+        default=None,
+        metavar="FLOAT",
+        help="Speech speed multiplier (default: from config)",
+    )
+    synth_speed.add_argument(
+        "--speed-percent",
+        type=int,
+        default=None,
+        metavar="PCT",
+        dest="speed_percent",
+        help="Speech speed as integer percent (100 = 1.0x); for speech-dispatcher $RATE",
+    )
+    synth_p.add_argument(
+        "--raw",
+        action="store_true",
+        help="Emit headerless s16le PCM (24 kHz mono) instead of WAV",
+    )
+
     subparsers.add_parser("pause", help="Pause playback")
     subparsers.add_parser("resume", help="Resume playback")
     subparsers.add_parser("stop", help="Stop playback")
@@ -145,6 +177,17 @@ def _cmd_speak(args: argparse.Namespace) -> int:
     return run_speak(settings, source=args.source, speed=args.speed)
 
 
+def _cmd_synth(args: argparse.Namespace) -> int:
+    from tagarela.client.pipe import run_pipe  # noqa: PLC0415
+    from tagarela.config import load_settings  # noqa: PLC0415
+
+    settings = load_settings(args.config)
+    speed = args.speed
+    if args.speed_percent is not None:
+        speed = args.speed_percent / 100.0
+    return run_pipe(settings, source=args.source, speed=speed, raw=args.raw)
+
+
 def _cmd_warmup(args: argparse.Namespace) -> int:
     try:
         from tagarela.server.app import warmup_models  # noqa: PLC0415
@@ -184,6 +227,7 @@ _DISPATCH = {
     "speed": _cmd_speed,
     "serve": _cmd_serve,
     "speak": _cmd_speak,
+    "synth": _cmd_synth,
     "warmup": _cmd_warmup,
     "doctor": _cmd_doctor,
     "read-epub": _cmd_read_epub,

@@ -11,6 +11,7 @@ from tagarela.cli import _default_socket_path, main
 ALL_SUBCOMMANDS = [
     "serve",
     "speak",
+    "synth",
     "pause",
     "resume",
     "stop",
@@ -119,10 +120,64 @@ def test_speak_dispatches_to_run_speak():
     assert captured_kwargs == {"source": "primary", "speed": 1.5}
 
 
+def test_synth_dispatches_to_run_pipe():
+    seen = {}
+
+    def fake_run_pipe(settings, *, source, speed, raw):
+        seen["source"] = source
+        seen["speed"] = speed
+        seen["raw"] = raw
+        return 0
+
+    with patch("tagarela.client.pipe.run_pipe", fake_run_pipe):
+        result = main(["synth", "--source", "clipboard", "--speed", "1.2", "--raw"])
+    assert result == 0
+    assert seen == {"source": "clipboard", "speed": 1.2, "raw": True}
+
+
+def test_synth_defaults_stdin_no_raw():
+    seen = {}
+
+    def fake_run_pipe(settings, *, source, speed, raw):
+        seen["source"] = source
+        seen["speed"] = speed
+        seen["raw"] = raw
+        return 0
+
+    with patch("tagarela.client.pipe.run_pipe", fake_run_pipe):
+        result = main(["synth"])
+    assert result == 0
+    assert seen == {"source": "stdin", "speed": None, "raw": False}
+
+
+@pytest.mark.parametrize(
+    ("pct", "expected"),
+    [("50", 0.5), ("100", 1.0), ("150", 1.5)],
+)
+def test_synth_speed_percent_converts_to_multiplier(pct: str, expected: float):
+    seen = {}
+
+    def fake_run_pipe(settings, *, source, speed, raw):
+        seen["speed"] = speed
+        return 0
+
+    with patch("tagarela.client.pipe.run_pipe", fake_run_pipe):
+        result = main(["synth", "--speed-percent", pct])
+    assert result == 0
+    assert seen["speed"] == expected
+
+
+def test_synth_speed_and_speed_percent_are_mutually_exclusive():
+    with pytest.raises(SystemExit) as exc_info:
+        main(["synth", "--speed", "1.2", "--speed-percent", "150"])
+    assert exc_info.value.code != 0
+
+
 def test_doctor_dispatches_to_run_doctor():
     with patch("tagarela.client.doctor.run_doctor", lambda: 0) as _:
         result = main(["doctor"])
     assert result == 0
+
 
 
 def test_read_epub_dispatches_to_run_read_epub(tmp_path):

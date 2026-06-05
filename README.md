@@ -120,6 +120,7 @@ docker run -d -p 127.0.0.1:5111:5111 \
 
 - `tagarela serve [--host HOST] [--port PORT]`: Start the TTS server.
 - `tagarela speak [--source {stdin,primary,clipboard}] [--speed FLOAT]`: Speak text.
+- `tagarela synth [--source {stdin,primary,clipboard}] [--speed FLOAT | --speed-percent PCT] [--raw]`: Synthesize text to audio on **stdout** (WAV, or headerless s16le PCM with `--raw`). Powers the Speech Dispatcher integration and is handy for piping into other tools.
 - `tagarela read-epub [--chapter N] [--from-chapter N] FILE`: Read an EPUB file aloud.
 - `tagarela warmup`: Pre-load TTS models (downloads assets on first run).
 - `tagarela doctor`: Check runtime dependencies and configuration.
