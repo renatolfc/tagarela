@@ -14,6 +14,7 @@ set -euo pipefail
 #                   no warmup). Use when you only need the tagarela client.
 #   --no-warmup     Skip the `tagarela warmup` step even for server installs.
 #   --systemd       Install & print enable command for the systemd user unit.
+#   --speech-dispatcher  Install & register the Speech Dispatcher (sd_generic) module.
 #   --help          Show this help message.
 # ---------------------------------------------------------------------------
 
@@ -27,6 +28,7 @@ SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
 CLIENT_ONLY=false
 NO_WARMUP=false
 INSTALL_SYSTEMD=false
+INSTALL_SPEECHD=false
 
 # ---------------------------------------------------------------------------
 # Argument parsing
@@ -43,6 +45,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --systemd)
       INSTALL_SYSTEMD=true
+      shift
+      ;;
+    --speech-dispatcher)
+      INSTALL_SPEECHD=true
       shift
       ;;
     --help|-h)
@@ -202,6 +208,57 @@ if [[ "${INSTALL_SYSTEMD}" == "true" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Speech Dispatcher module (optional, requires --speech-dispatcher flag)
+# ---------------------------------------------------------------------------
+install_speech_dispatcher() {
+  local conf_src="${REPO_ROOT}/integrations/speech-dispatcher/tagarela-generic.conf"
+  local sd_dir="${HOME}/.config/speech-dispatcher"
+  local mod_dir="${sd_dir}/modules"
+  local speechd_conf="${sd_dir}/speechd.conf"
+  local system_conf="/etc/speech-dispatcher/speechd.conf"
+  local add_line='AddModule "tagarela" "sd_generic" "tagarela-generic.conf"'
+
+  if [[ ! -f "${conf_src}" ]]; then
+    warn "Speech Dispatcher module config not found: ${conf_src}"
+    warn "Skipping Speech Dispatcher setup."
+    return
+  fi
+
+  mkdir -p "${mod_dir}"
+  cp "${conf_src}" "${mod_dir}/tagarela-generic.conf"
+  success "Installed module config: ${mod_dir}/tagarela-generic.conf"
+
+  # Seed a user speechd.conf from the system file so we never replace the
+  # distro defaults with a minimal stub (a user file fully shadows the system).
+  if [[ ! -f "${speechd_conf}" ]]; then
+    if [[ -f "${system_conf}" ]]; then
+      cp "${system_conf}" "${speechd_conf}"
+      info "Seeded ${speechd_conf} from ${system_conf}."
+    else
+      warn "No user or system speechd.conf found — add this line manually:"
+      warn "  ${add_line}"
+      return
+    fi
+  fi
+
+  if grep -qE '^[[:space:]]*AddModule[[:space:]]+"tagarela"' "${speechd_conf}"; then
+    info "tagarela module already registered in ${speechd_conf}."
+  else
+    printf '\n# tagarela TTS (added by scripts/install.sh)\n%s\n' "${add_line}" \
+      >>"${speechd_conf}"
+    success "Registered tagarela module in ${speechd_conf}."
+  fi
+
+  info "Speech Dispatcher ready. Restart it (speech-dispatcher -k) then test:"
+  info "  spd-say -o tagarela \"Hello from tagarela\""
+  info "Tip: set 'DefaultModule tagarela' in ${speechd_conf} to make it the default."
+}
+
+if [[ "${INSTALL_SPEECHD}" == "true" ]]; then
+  install_speech_dispatcher
+fi
+
+# ---------------------------------------------------------------------------
 # Final summary
 # ---------------------------------------------------------------------------
 echo ""
@@ -226,5 +283,8 @@ fi
 echo "   Speak some text:   echo 'Hello!' | ${TAGARELA_CMD} speak"
 if [[ "${INSTALL_SYSTEMD}" == "true" ]]; then
   echo "   Systemd unit:      systemctl --user enable --now tagarela-server"
+fi
+if [[ "${INSTALL_SPEECHD}" == "true" ]]; then
+  echo "   Speech Dispatcher: spd-say -o tagarela \"Hello from tagarela\""
 fi
 echo "========================================"

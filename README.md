@@ -179,6 +179,7 @@ See [docs/configuration.md](docs/configuration.md) for a full reference.
 
 tagarela is designed to be integrated into your desktop environment. Example configurations are provided in the `integrations/` directory.
 
+- **Speech Dispatcher**: Expose tagarela as a system voice for Firefox Reader-Mode **Narrate**, the Orca screen reader, KDE, and `spd-say`.
 - **Zathura**: Bind keys to read selected text.
 - **Hotkeys**: Use `sxhkd`, `Hyprland`, or `i3` to trigger `speak --source primary` or `stop`.
 - **Systemd**: Run the server as a user service (`tagarela-server.service`).

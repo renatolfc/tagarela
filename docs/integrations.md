@@ -1,6 +1,56 @@
 # Integration Recipes
 
-tagarela is most effective when bound to system hotkeys or integrated into your document viewers.
+tagarela is most effective when bound to system hotkeys, wired into your screen reader or browser, or integrated into your document viewers.
+
+## Screen Readers & Browsers: Speech Dispatcher
+
+[Speech Dispatcher](https://freebsoft.org/speechd) is the standard speech layer on Linux desktops. Registering tagarela as a Speech Dispatcher output module makes it available as a system voice to every Speech Dispatcher client, including:
+
+- **Firefox** Reader Mode &rarr; **Narrate** ("Listen to this page")
+- **Orca** screen reader (GNOME)
+- **KDE** "Read Text" / Plasma accessibility
+- `spd-say` on the command line
+
+Because tagarela detects the language of each sentence and switches voice automatically, a single tagarela voice reads mixed-language pages correctly &mdash; no per-voice language juggling in the client.
+
+### Setup
+
+1. Install the module config (included in `integrations/speech-dispatcher/`):
+   ```bash
+   mkdir -p ~/.config/speech-dispatcher/modules/
+   cp integrations/speech-dispatcher/tagarela-generic.conf \
+      ~/.config/speech-dispatcher/modules/
+   ```
+2. Register the module. Edit `~/.config/speech-dispatcher/speechd.conf` (copy it from `/etc/speech-dispatcher/speechd.conf` if it does not exist yet) and add:
+   ```conf
+   AddModule "tagarela" "sd_generic" "tagarela-generic.conf"
+   ```
+   To make tagarela the default voice for every client, also set:
+   ```conf
+   DefaultModule tagarela
+   ```
+3. Make sure the server is running (see [Systemd User Service](#systemd-user-service) to start it automatically on login):
+   ```bash
+   tagarela serve
+   ```
+4. Restart Speech Dispatcher so it picks up the new module:
+   ```bash
+   speech-dispatcher -k    # or simply log out and back in
+   ```
+5. Test it:
+   ```bash
+   spd-say -o tagarela "Hello from tagarela"
+   ```
+
+### Firefox Narrate
+
+With `DefaultModule tagarela` set (or after selecting it in your desktop's text-to-speech settings), open any article in Firefox, click the Reader Mode icon in the address bar, then press the **Narrate** (headphones) button. The speed slider maps to tagarela's playback speed; voice selection is handled automatically per language.
+
+### Requirements & notes
+
+- `tagarela` must be on your `PATH` (the installer symlinks it into `~/.local/bin`). The module will not load if it is missing.
+- Audio is played by `aplay` (from `alsa-utils`). To use PulseAudio/PipeWire or sox instead, edit the `GenericExecuteSynth` line in the config &mdash; alternative commands are documented inline.
+- The client rate slider is mapped to a 0.5x&ndash;1.5x speed range; see the comments in `tagarela-generic.conf` for the exact mapping.
 
 ## Systemd User Service
 
