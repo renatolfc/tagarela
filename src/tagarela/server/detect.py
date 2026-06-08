@@ -95,6 +95,11 @@ class Segmenter:
         ]
 
     def _language_of(self, sentence: str) -> str:
+        detection = self._settings.detection
+        if detection.bias_language is not None and detection.bias_weight > 0:
+            return self._biased_language_of(
+                sentence, detection.bias_language, detection.bias_weight
+            )
         detected = self._detector.detect_language_of(sentence)
         if detected is None:
             return self._settings.default_language
@@ -102,6 +107,29 @@ class Segmenter:
         if key not in self._settings.voices:
             return self._settings.default_language
         return key
+
+    def _biased_language_of(self, sentence: str, bias_language: str, bias_weight: float) -> str:
+        """Pick the language whose score wins after *bias_weight* is added to
+        *bias_language*'s confidence.
+
+        lingua over-detects rare languages on very short input, returning a
+        confident-but-wrong guess that the ``None`` fallback never catches.
+        Adding an absolute bonus to the preferred language only changes the
+        winner when the top scores are already close (a 2-word greeting), so
+        clearly-detected longer text is left untouched.
+        """
+
+        best_key = self._settings.default_language
+        best_score = float("-inf")
+        for confidence in self._detector.compute_language_confidence_values(sentence):
+            key = _language_key(confidence.language)
+            if key not in self._settings.voices:
+                continue
+            score = confidence.value + (bias_weight if key == bias_language else 0.0)
+            if score > best_score:
+                best_score = score
+                best_key = key
+        return best_key
 
     def _detect_runs(self, text: str) -> list[dict[str, Any]]:
         runs: list[dict[str, Any]] = []

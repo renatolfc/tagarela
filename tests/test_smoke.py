@@ -105,6 +105,13 @@ def test_fake_detector_none_default(fake_detector: FakeDetector) -> None:
     assert fake_detector.detect_language_of("no rule matches here") is None
 
 
+def test_fake_detector_confidence_values_sorted(fake_detector: FakeDetector) -> None:
+    fake_detector.script_confidences({"FRENCH": 0.4, "PORTUGUESE": 0.6})
+    values = fake_detector.compute_language_confidence_values("anything")
+    assert [v.language.name for v in values] == ["PORTUGUESE", "FRENCH"]
+    assert values[0].value == 0.6
+
+
 def test_fake_mpv_captures_commands(fake_mpv: FakeMpv) -> None:
     import time
     cmd = {"command": ["set_property", "pause", True], "request_id": 1}

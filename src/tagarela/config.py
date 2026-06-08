@@ -53,6 +53,8 @@ def _default_settings_data() -> dict[str, Any]:
             "min_relative_distance": 0.0,
             "low_accuracy": False,
             "min_span_words": 3,
+            "bias_language": None,
+            "bias_weight": 0.0,
         },
         "audio": {"cache_dir": _default_cache_dir()},
         "mpv": {"extra_args": []},
@@ -103,6 +105,8 @@ class DetectionConfig(BaseModel):
     min_relative_distance: float = 0.0
     low_accuracy: bool = False
     min_span_words: int = 3
+    bias_language: str | None = None
+    bias_weight: float = Field(default=0.0, ge=0.0)
 
 
 class AudioConfig(BaseModel):
@@ -143,8 +147,11 @@ def _normalize_audio_cache_dir(settings_data: dict[str, Any]) -> None:
 def _validate_language_names(settings_data: dict[str, Any]) -> None:
     default_language = settings_data.get("default_language", "portuguese")
     voices = settings_data.get("voices", {})
+    detection = settings_data.get("detection", {})
+    bias_language = detection.get("bias_language") if isinstance(detection, dict) else None
     unsupported = [name for name in voices if name not in _SUPPORTED_LANGUAGE_SET]
-    if default_language not in _SUPPORTED_LANGUAGE_SET or unsupported:
+    bias_invalid = bias_language is not None and bias_language not in _SUPPORTED_LANGUAGE_SET
+    if default_language not in _SUPPORTED_LANGUAGE_SET or unsupported or bias_invalid:
         supported = ", ".join(SUPPORTED_LANGUAGES)
         raise ValueError(f"supported languages: {supported}")
 

@@ -119,6 +119,14 @@ class FakeLanguage:
         return f"FakeLanguage({self.name!r})"
 
 
+class FakeConfidence:
+    """Mimics a lingua ``ConfidenceValue``; only ``.language`` and ``.value`` are read."""
+
+    def __init__(self, language: str, value: float) -> None:
+        self.language = FakeLanguage(language)
+        self.value = value
+
+
 class FakeDetector:
     """Mimics ``lingua.LanguageDetector.detect_language_of`` for one sentence.
 
@@ -132,6 +140,7 @@ class FakeDetector:
     def __init__(self) -> None:
         self._rules: list[tuple[str, str]] = []
         self._default: str | None = "ENGLISH"
+        self._confidences: list[tuple[str, float]] = []
 
     def script_languages(
         self,
@@ -142,12 +151,26 @@ class FakeDetector:
         self._rules = list(rules.items()) if isinstance(rules, dict) else list(rules)
         self._default = default
 
+    def script_confidences(
+        self,
+        distribution: dict[str, float] | list[tuple[str, float]],
+    ) -> None:
+        self._confidences = (
+            list(distribution.items())
+            if isinstance(distribution, dict)
+            else list(distribution)
+        )
+
     def detect_language_of(self, text: str) -> FakeLanguage | None:
         lowered = text.lower()
         for keyword, language in self._rules:
             if keyword.lower() in lowered:
                 return FakeLanguage(language)
         return FakeLanguage(self._default) if self._default is not None else None
+
+    def compute_language_confidence_values(self, text: str) -> list[FakeConfidence]:
+        ordered = sorted(self._confidences, key=lambda kv: kv[1], reverse=True)
+        return [FakeConfidence(language, value) for language, value in ordered]
 
 
 @pytest.fixture

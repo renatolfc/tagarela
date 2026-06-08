@@ -144,3 +144,53 @@ def test_segmenter_decimal_not_split(tmp_settings, fake_detector):
     spans = segmenter.segment(text)
     assert len(spans) == 1
     _assert_contiguous(spans, text)
+
+
+def test_segmenter_bias_flips_ambiguous_short_sentence(tmp_settings, fake_detector):
+    tmp_settings.detection.bias_language = "portuguese"
+    tmp_settings.detection.bias_weight = 0.15
+    fake_detector.script_confidences(
+        {
+            "FRENCH": 0.2651,
+            "ENGLISH": 0.2605,
+            "ITALIAN": 0.1948,
+            "PORTUGUESE": 0.1537,
+            "SPANISH": 0.1259,
+        }
+    )
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    spans = segmenter.segment("Oi, Alice.")
+    assert spans == [SpanInfo(language="portuguese", voice="pf_dora", start=0, end=10)]
+
+
+def test_segmenter_bias_keeps_confident_detection(tmp_settings, fake_detector):
+    tmp_settings.detection.bias_language = "portuguese"
+    tmp_settings.detection.bias_weight = 0.15
+    fake_detector.script_confidences(
+        {
+            "FRENCH": 0.95,
+            "PORTUGUESE": 0.02,
+            "ENGLISH": 0.01,
+            "ITALIAN": 0.01,
+            "SPANISH": 0.01,
+        }
+    )
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    spans = segmenter.segment("Bonjour tout le monde, comment allez vous aujourd'hui.")
+    assert spans[0].language == "french"
+
+
+def test_segmenter_bias_disabled_by_default_uses_hard_detection(tmp_settings, fake_detector):
+    fake_detector.script_languages({"oi": "FRENCH"})
+    fake_detector.script_confidences({"PORTUGUESE": 0.9, "FRENCH": 0.1})
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    spans = segmenter.segment("Oi, Alice.")
+    assert spans[0].language == "french"
+
+
+def test_segmenter_bias_no_confidence_values_falls_back_to_default(tmp_settings, fake_detector):
+    tmp_settings.detection.bias_language = "english"
+    tmp_settings.detection.bias_weight = 0.15
+    segmenter = Segmenter(tmp_settings, detector=fake_detector)
+    spans = segmenter.segment("Some words with no scripted confidences here.")
+    assert spans[0].language == "portuguese"
