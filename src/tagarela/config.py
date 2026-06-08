@@ -154,6 +154,8 @@ def _validate_language_names(settings_data: dict[str, Any]) -> None:
     if default_language not in _SUPPORTED_LANGUAGE_SET or unsupported or bias_invalid:
         supported = ", ".join(SUPPORTED_LANGUAGES)
         raise ValueError(f"supported languages: {supported}")
+    if default_language not in voices:
+        raise ValueError(f"default_language {default_language!r} has no configured voice")
 
 
 def load_settings(path: str | None = None) -> Settings:
