@@ -291,7 +291,7 @@ def tmp_settings(tmp_path: pathlib.Path) -> Settings:
     Points ``audio.cache_dir`` at a temp directory so no real paths are
     created during tests.
     """
-    settings = load_settings(None)
+    settings = load_settings(str(tmp_path / "absent.toml"))
     settings.audio.cache_dir = str(tmp_path / "audio_cache")
     return settings
 
