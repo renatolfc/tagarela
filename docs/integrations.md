@@ -43,7 +43,7 @@ Voice switching covers the languages configured in `[voices]` (Portuguese, Engli
    ```
 5. Test it:
    ```bash
-   spd-say -o tagarela "Hello from tagarela"
+   spd-say -w -o tagarela "Hello from tagarela"   # -w: wait for the whole phrase
    ```
 
 ### Firefox Narrate
@@ -64,6 +64,11 @@ With `DefaultModule tagarela` set (or after selecting it in your desktop's text-
   ```
   The module name is **`tagarela`** &mdash; the file is called `tagarela-generic.conf` only because it uses the `sd_generic` driver. The name in `AddModule`, `DefaultModule`, and `spd-say -o` must all be `tagarela`. After any config change, restart Speech Dispatcher (step 4 above).
 - **It works in a terminal but not in Firefox/Orca.** Desktop apps spawn Speech Dispatcher from your graphical session, which may not have `~/.local/bin` on `PATH`; the module then fails its `GenericCmdDependency` check and is skipped. Confirm with `spd-say -O` run from a normal desktop terminal, or hard-code an absolute path to `tagarela` in the `GenericExecuteSynth` and `GenericCmdDependency` lines of `tagarela-generic.conf`.
+- **The last sentence is cut off with `spd-say` (but not in Orca, Firefox, or KDE).** A fire-and-forget `spd-say -o tagarela "..."` disconnects the moment the text is sent, and Speech Dispatcher's generic module then kills the playback process group &mdash; cutting off whatever audio was still draining (typically the final sentence). This is Speech Dispatcher behaviour, not a tagarela bug; the same instant teardown is what lets assistive clients stop speech immediately on navigation. Keep the connection open until playback finishes by adding `-w`:
+  ```bash
+  spd-say -w -o tagarela "Testando, 1, 2, 3... Como diria Lafaiete: je m'apelle Lafayette"
+  ```
+  Persistent clients (Orca, Firefox Narrate, KDE) hold the connection open for the whole utterance and are unaffected.
 
 ## Systemd User Service
 
