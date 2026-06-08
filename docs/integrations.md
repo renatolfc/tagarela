@@ -35,7 +35,9 @@ Because tagarela detects the language of each sentence and switches voice automa
    ```
 4. Restart Speech Dispatcher so it picks up the new module:
    ```bash
-   speech-dispatcher -k    # or simply log out and back in
+   pkill speech-dispatch    # daemon respawns on the next request
+   # systemd users: systemctl --user restart speech-dispatcher.service
+   # (or simply log out and back in)
    ```
 5. Test it:
    ```bash
@@ -51,6 +53,15 @@ With `DefaultModule tagarela` set (or after selecting it in your desktop's text-
 - `tagarela` must be on your `PATH` (the installer symlinks it into `~/.local/bin`). The module will not load if it is missing.
 - Audio is played by `aplay` (from `alsa-utils`). To use PulseAudio/PipeWire or sox instead, edit the `GenericExecuteSynth` line in the config &mdash; alternative commands are documented inline.
 - The client rate slider is mapped to a 0.5x&ndash;1.5x speed range; see the comments in `tagarela-generic.conf` for the exact mapping.
+
+### Troubleshooting
+
+- **You hear "This is the dummy output module".** Speech Dispatcher could not load the `tagarela` module and fell back to its built-in dummy. List the loaded modules:
+  ```bash
+  spd-say -O    # the output must include: tagarela
+  ```
+  The module name is **`tagarela`** &mdash; the file is called `tagarela-generic.conf` only because it uses the `sd_generic` driver. The name in `AddModule`, `DefaultModule`, and `spd-say -o` must all be `tagarela`. After any config change, restart Speech Dispatcher (step 4 above).
+- **It works in a terminal but not in Firefox/Orca.** Desktop apps spawn Speech Dispatcher from your graphical session, which may not have `~/.local/bin` on `PATH`; the module then fails its `GenericCmdDependency` check and is skipped. Confirm with `spd-say -O` run from a normal desktop terminal, or hard-code an absolute path to `tagarela` in the `GenericExecuteSynth` and `GenericCmdDependency` lines of `tagarela-generic.conf`.
 
 ## Systemd User Service
 

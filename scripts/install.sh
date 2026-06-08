@@ -249,7 +249,7 @@ install_speech_dispatcher() {
     success "Registered tagarela module in ${speechd_conf}."
   fi
 
-  info "Speech Dispatcher ready. Restart it (speech-dispatcher -k) then test:"
+  info "Speech Dispatcher ready. Restart it (pkill speech-dispatch) then test:"
   info "  spd-say -o tagarela \"Hello from tagarela\""
   info "Tip: set 'DefaultModule tagarela' in ${speechd_conf} to make it the default."
 }
