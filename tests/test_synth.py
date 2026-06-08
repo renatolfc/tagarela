@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+import pytest
+
 from tagarela.config import Settings
 from tagarela.protocol import SpanInfo, SpeakRequest, wav_stream_header
+from tagarela.server.engine import GpuOomError
 from tagarela.server.synth import INTER_SPAN_SILENCE, CancelToken, detect_spans, stream_speech
 
 
@@ -162,3 +165,62 @@ def test_stream_speech_single_span_no_silence(tmp_settings: Settings) -> None:
 
     assert INTER_SPAN_SILENCE not in chunks
     assert chunks == [wav_stream_header(), b"af_heart:chunk-1", b"af_heart:chunk-2"]
+
+
+class FlakyEngine:
+    def __init__(self, fail_on_voice: str, error: Exception) -> None:
+        self.fail_on_voice = fail_on_voice
+        self.error = error
+        self.calls: list[tuple[str, str, str, float]] = []
+
+    def synthesize_span(
+        self,
+        text: str,
+        lang_code: str,
+        voice: str,
+        speed: float = 1.0,
+    ) -> Iterator[bytes]:
+        self.calls.append((text, lang_code, voice, speed))
+        if voice == self.fail_on_voice:
+            raise self.error
+        yield f"{voice}:chunk-1".encode()
+        yield f"{voice}:chunk-2".encode()
+
+
+def test_stream_speech_skips_span_on_non_fatal_error(tmp_settings: Settings) -> None:
+    request = SpeakRequest(text="hello mundo", request_id="req-1")
+    segmenter = FakeSegmenter(
+        [
+            SpanInfo(language="english", voice="af_heart", start=0, end=5),
+            SpanInfo(language="portuguese", voice="pf_dora", start=6, end=11),
+        ]
+    )
+    engine = FlakyEngine(fail_on_voice="af_heart", error=ValueError("transient decode error"))
+
+    chunks = list(stream_speech(segmenter, engine, request, tmp_settings))
+
+    assert chunks == [
+        wav_stream_header(),
+        INTER_SPAN_SILENCE,
+        b"pf_dora:chunk-1",
+        b"pf_dora:chunk-2",
+    ]
+    assert [call[2] for call in engine.calls] == ["af_heart", "pf_dora"]
+
+
+def test_stream_speech_reraises_fatal_engine_error(tmp_settings: Settings) -> None:
+    request = SpeakRequest(text="hello mundo", request_id="req-1")
+    segmenter = FakeSegmenter(
+        [
+            SpanInfo(language="english", voice="af_heart", start=0, end=5),
+            SpanInfo(language="portuguese", voice="pf_dora", start=6, end=11),
+        ]
+    )
+    engine = FlakyEngine(fail_on_voice="af_heart", error=GpuOomError("CUDA out of memory"))
+
+    stream = stream_speech(segmenter, engine, request, tmp_settings)
+    assert next(stream) == wav_stream_header()
+    with pytest.raises(GpuOomError):
+        list(stream)
+
+    assert [call[2] for call in engine.calls] == ["af_heart"]

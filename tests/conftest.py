@@ -109,47 +109,50 @@ def fake_pipeline() -> FakePipeline:
 # ---------------------------------------------------------------------------
 
 
-class FakeLanguageSpan:
-    """Mimics a lingua ``DetectedLanguage`` result object."""
+class FakeLanguage:
+    """Mimics a lingua ``Language`` enum member; only ``.name`` is read."""
 
-    def __init__(self, language: str, start_index: int, end_index: int) -> None:
-        self.language = language
-        self.start_index = start_index
-        self.end_index = end_index  # exclusive
+    def __init__(self, name: str) -> None:
+        self.name = name
 
     def __repr__(self) -> str:
-        return (
-            f"FakeLanguageSpan({self.language!r}, "
-            f"{self.start_index}:{self.end_index})"
-        )
+        return f"FakeLanguage({self.name!r})"
 
 
 class FakeDetector:
-    """Mimics ``lingua.LanguageDetector``.
+    """Mimics ``lingua.LanguageDetector.detect_language_of`` for one sentence.
 
-    By default returns a single English span covering the whole text.
-    Use :meth:`script_spans` to override the return value for the next call(s).
+    Sentences are matched against substring keyword rules (first match wins,
+    case-insensitive). Unmatched text yields the configured default, or
+    ``None`` when ``default`` is ``None`` — mirroring lingua returning no
+    confident match. Rules persist across calls, since the segmenter detects
+    one sentence at a time.
     """
 
     def __init__(self) -> None:
-        self._spans: list[FakeLanguageSpan] | None = None
+        self._rules: list[tuple[str, str]] = []
+        self._default: str | None = "ENGLISH"
 
-    def script_spans(self, spans: list[FakeLanguageSpan]) -> None:
-        """Override spans returned by the next call to detect_multiple_languages_of."""
-        self._spans = spans
+    def script_languages(
+        self,
+        rules: dict[str, str] | list[tuple[str, str]],
+        *,
+        default: str | None = "ENGLISH",
+    ) -> None:
+        self._rules = list(rules.items()) if isinstance(rules, dict) else list(rules)
+        self._default = default
 
-    def detect_multiple_languages_of(self, text: str) -> list[FakeLanguageSpan]:
-        if self._spans is not None:
-            result = self._spans
-            self._spans = None
-            return result
-        # Default: single span covering the entire text.
-        return [FakeLanguageSpan("ENGLISH", 0, len(text))]
+    def detect_language_of(self, text: str) -> FakeLanguage | None:
+        lowered = text.lower()
+        for keyword, language in self._rules:
+            if keyword.lower() in lowered:
+                return FakeLanguage(language)
+        return FakeLanguage(self._default) if self._default is not None else None
 
 
 @pytest.fixture
 def fake_detector() -> FakeDetector:
-    """Return a scripted language-detection stub."""
+    """Return a keyword-scripted language-detection stub."""
     return FakeDetector()
 
 

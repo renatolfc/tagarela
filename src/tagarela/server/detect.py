@@ -5,10 +5,46 @@ from typing import Any
 from tagarela.config import Settings
 from tagarela.protocol import SpanInfo
 
+_SENTENCE_TERMINATORS = frozenset(".!?\u2026\u3002\uff01\uff1f\u061f")
+
 
 def _language_key(lang: Any) -> str:
     name = getattr(lang, "name", str(lang))
     return name.lower()
+
+
+def _split_sentences(text: str) -> list[tuple[int, int]]:
+    """Split *text* into contiguous, gap-free ``(start, end)`` sentence offsets.
+
+    A boundary is placed after a run of terminator characters only when it is
+    followed by whitespace or end-of-text, so ``3.14`` or ``U.S.`` stay intact.
+    Trailing whitespace attaches to the sentence it follows, so concatenating
+    every slice reproduces *text* exactly.
+    """
+
+    sentences: list[tuple[int, int]] = []
+    n = len(text)
+    start = 0
+    i = 0
+    while i < n:
+        if text[i] not in _SENTENCE_TERMINATORS:
+            i += 1
+            continue
+        run_end = i
+        while run_end < n and text[run_end] in _SENTENCE_TERMINATORS:
+            run_end += 1
+        after = run_end
+        while after < n and text[after].isspace():
+            after += 1
+        if after >= n or after > run_end:
+            sentences.append((start, after))
+            start = after
+            i = after
+        else:
+            i = run_end
+    if start < n:
+        sentences.append((start, n))
+    return sentences
 
 
 class Segmenter:
@@ -41,77 +77,72 @@ class Segmenter:
         if not text.strip():
             return []
 
-        results = self._detector.detect_multiple_languages_of(text)
-        if not results:
+        runs = self._detect_runs(text)
+        if not runs:
             return []
 
-        text_len = len(text)
-        spans: list[dict[str, Any]] = []
-        prev_end = 0
-        for r in results:
-            start = r.start_index
-            end = r.end_index
-            if not isinstance(start, int) or not isinstance(end, int):
-                continue
-            start = max(0, min(start, text_len))
-            end = max(0, min(end, text_len))
-            if start < prev_end:
-                start = prev_end
-            if end <= start:
-                continue
-            prev_end = end
-
-            lang_key = _language_key(r.language)
-            if lang_key not in self._settings.voices:
-                lang_key = self._settings.default_language
-
-            voice_cfg = self._settings.voices[lang_key]
-            span_text = text[start:end]
-            word_count = len(span_text.split())
-
-            spans.append({
-                "language": lang_key,
-                "voice": voice_cfg.voice,
-                "start": start,
-                "end": end,
-                "word_count": word_count,
-            })
-
-        if not spans:
-            return []
-
-        min_words = self._settings.detection.min_span_words
-        merged_spans: list[dict[str, Any]] = []
-
-        for current in spans:
-            if current["word_count"] < min_words:
-                if merged_spans:
-                    merged_spans[-1]["end"] = current["end"]
-                    merged_spans[-1]["word_count"] += current["word_count"]
-                else:
-                    merged_spans.append(current)
-            else:
-                if merged_spans and merged_spans[-1]["word_count"] < min_words:
-                    current["start"] = merged_spans[0]["start"]
-                    current["word_count"] += merged_spans[0]["word_count"]
-                    merged_spans = [current]
-                else:
-                    merged_spans.append(current)
-
-        if not merged_spans:
-            return []
-
-        merged_spans[0]["start"] = 0
-        for i in range(1, len(merged_spans)):
-            merged_spans[i]["start"] = merged_spans[i-1]["end"]
-        merged_spans[-1]["end"] = len(text)
+        runs = self._absorb_short_islands(runs)
+        self._tile(runs, len(text))
 
         return [
             SpanInfo(
-                language=s["language"],
-                voice=s["voice"],
-                start=s["start"],
-                end=s["end"],
+                language=run["language"],
+                voice=run["voice"],
+                start=run["start"],
+                end=run["end"],
             )
-            for s in merged_spans
+            for run in runs
         ]
+
+    def _language_of(self, sentence: str) -> str:
+        detected = self._detector.detect_language_of(sentence)
+        if detected is None:
+            return self._settings.default_language
+        key = _language_key(detected)
+        if key not in self._settings.voices:
+            return self._settings.default_language
+        return key
+
+    def _detect_runs(self, text: str) -> list[dict[str, Any]]:
+        runs: list[dict[str, Any]] = []
+        for start, end in _split_sentences(text):
+            language = self._language_of(text[start:end])
+            words = len(text[start:end].split())
+            if runs and runs[-1]["language"] == language:
+                runs[-1]["end"] = end
+                runs[-1]["word_count"] += words
+            else:
+                runs.append(
+                    {
+                        "language": language,
+                        "voice": self._settings.voices[language].voice,
+                        "start": start,
+                        "end": end,
+                        "word_count": words,
+                    }
+                )
+        return runs
+
+    def _absorb_short_islands(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        min_words = self._settings.detection.min_span_words
+        merged = True
+        while merged and len(runs) >= 3:
+            merged = False
+            for idx in range(1, len(runs) - 1):
+                island = runs[idx]
+                left = runs[idx - 1]
+                right = runs[idx + 1]
+                if island["word_count"] >= min_words or left["language"] != right["language"]:
+                    continue
+                left["end"] = right["end"]
+                left["word_count"] += island["word_count"] + right["word_count"]
+                del runs[idx : idx + 2]
+                merged = True
+                break
+        return runs
+
+    def _tile(self, runs: list[dict[str, Any]], text_len: int) -> None:
+        runs[0]["start"] = 0
+        for i in range(1, len(runs)):
+            runs[i]["start"] = runs[i - 1]["end"]
+        runs[-1]["end"] = text_len

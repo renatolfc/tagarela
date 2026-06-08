@@ -48,7 +48,12 @@ speed = 1.0        # Voice-specific speed multiplier
 
 ### Adding Languages
 
-To add a voice for a supported language, add it to the `[voices]` table. Note that `lingua` detection is limited to the 5 languages shipped in the default config to maintain high accuracy and speed.
+To add a voice for a supported language, add it to the `[voices]` table. Detection is restricted to the languages present in `[voices]` (the five shipped by default) to keep `lingua` fast and accurate.
+
+Two limits are worth knowing:
+
+- **Detection is closed-set.** Text in a language you have not configured is classified as the *nearest* configured language and read with that voice — never skipped. A German sentence in an otherwise English document is voiced by one of the five and will be mispronounced rather than correct.
+- **A language needs a Kokoro voice.** You can only add languages Kokoro actually ships a voice for. Kokoro has no German voice, for example, so German cannot be added even though `lingua` could otherwise recognize it.
 
 ## Audio and Playback
 

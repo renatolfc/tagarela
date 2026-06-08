@@ -17,7 +17,6 @@ from tagarela.protocol import SAMPLE_RATE
 from tests.conftest import (
     FakeDetector,
     FakeKModel,
-    FakeLanguageSpan,
     FakeMpv,
     FakePipeline,
     sine_wav,
@@ -83,34 +82,27 @@ def test_fake_pipeline_all_voices_distinct(fake_pipeline: FakePipeline) -> None:
 
 
 def test_fake_detector_default(fake_detector: FakeDetector) -> None:
-    spans = fake_detector.detect_multiple_languages_of("Hello world")
-    assert len(spans) == 1
-    span = spans[0]
-    assert span.language == "ENGLISH"
-    assert span.start_index == 0
-    assert span.end_index == len("Hello world")
+    lang = fake_detector.detect_language_of("anything at all")
+    assert lang is not None
+    assert lang.name == "ENGLISH"
 
 
-def test_fake_detector_scripted(fake_detector: FakeDetector) -> None:
-    text = "Bonjour le monde"
-    fake_detector.script_spans([
-        FakeLanguageSpan("FRENCH", 0, 7),
-        FakeLanguageSpan("FRENCH", 7, len(text)),
-    ])
-    spans = fake_detector.detect_multiple_languages_of(text)
-    assert len(spans) == 2
-    assert spans[0].language == "FRENCH"
-    assert spans[0].start_index == 0
-    assert spans[0].end_index == 7
-    assert spans[1].start_index == 7
-    assert spans[1].end_index == len(text)
+def test_fake_detector_scripted_keywords(fake_detector: FakeDetector) -> None:
+    fake_detector.script_languages({"bonjour": "FRENCH", "hola": "SPANISH"})
+    french = fake_detector.detect_language_of("Bonjour le monde")
+    spanish = fake_detector.detect_language_of("Hola amigo")
+    english = fake_detector.detect_language_of("plain english text")
+    assert french is not None and french.name == "FRENCH"
+    assert spanish is not None and spanish.name == "SPANISH"
+    assert english is not None and english.name == "ENGLISH"
 
 
-def test_fake_detector_scripts_reset(fake_detector: FakeDetector) -> None:
-    fake_detector.script_spans([FakeLanguageSpan("PORTUGUESE", 0, 4)])
-    _ = fake_detector.detect_multiple_languages_of("test")
-    spans2 = fake_detector.detect_multiple_languages_of("next call")
-    assert spans2[0].language == "ENGLISH", "Script must be consumed after one call"
+def test_fake_detector_none_default(fake_detector: FakeDetector) -> None:
+    fake_detector.script_languages({"oui": "FRENCH"}, default=None)
+    matched = fake_detector.detect_language_of("oui oui")
+    assert matched is not None
+    assert matched.name == "FRENCH"
+    assert fake_detector.detect_language_of("no rule matches here") is None
 
 
 def test_fake_mpv_captures_commands(fake_mpv: FakeMpv) -> None:

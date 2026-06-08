@@ -39,6 +39,11 @@ def _make_parser() -> argparse.ArgumentParser:
     serve_p = subparsers.add_parser("serve", help="Start the TTS server")
     serve_p.add_argument("--host", default=None, help="Bind host")
     serve_p.add_argument("--port", type=int, default=None, help="Bind port")
+    serve_p.add_argument(
+        "--no-warm",
+        action="store_true",
+        help="Skip model warm-up at startup (first request will be slower)",
+    )
 
     speak_p = subparsers.add_parser("speak", help="Speak text (server must be running)")
     speak_p.add_argument(
@@ -165,7 +170,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    run_server(host=args.host, port=args.port)
+    run_server(host=args.host, port=args.port, warm=not args.no_warm)
     return 0
 
 

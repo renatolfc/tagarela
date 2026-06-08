@@ -69,6 +69,19 @@ def _cancelled(cancel: CancelToken | None) -> bool:
     return cancel is not None and cancel.is_set()
 
 
+def _is_fatal_synthesis_error(exc: Exception) -> bool:
+    """Whether *exc* must abort the whole stream rather than skip one span.
+
+    GPU OOM and model-load failures are process-wide: the remaining spans would
+    fail identically, so they are re-raised (and recorded as terminal). Other
+    errors degrade only their own span.
+    """
+
+    from tagarela.server.engine import GpuOomError, ModelNotReadyError
+
+    return isinstance(exc, (GpuOomError, ModelNotReadyError))
+
+
 def stream_speech(
     segmenter: SegmenterProtocol,
     engine: EngineProtocol,
@@ -94,16 +107,19 @@ def stream_speech(
 
         voice_config = settings.voices[span.language]
         span_text = request.text[span.start : span.end]
-        chunks = engine.synthesize_span(
-            span_text,
-            voice_config.lang_code,
-            span.voice,
-            request.speed,
-        )
-        for chunk in chunks:
-            if _cancelled(cancel):
-                return
-            yield chunk
+        try:
+            for chunk in engine.synthesize_span(
+                span_text,
+                voice_config.lang_code,
+                span.voice,
+                request.speed,
+            ):
+                if _cancelled(cancel):
+                    return
+                yield chunk
+        except Exception as exc:  # noqa: BLE001
+            if _is_fatal_synthesis_error(exc):
+                raise
 
         if index < len(spans) - 1:
             if _cancelled(cancel):

@@ -330,12 +330,40 @@ def create_app(
     return app
 
 
-def run_server(host: str | None = None, port: int | None = None) -> None:
+def _warm_engine(engine: EngineProtocol, settings: Settings) -> int:
+    """Pre-load one pipeline per unique ``lang_code`` and return the count.
+
+    Warming the *served* engine (not a throwaway) means the first real request
+    skips the lazy model/pipeline load that otherwise truncates or stutters the
+    first utterance.
+    """
+
+    seen: set[str] = set()
+    for voice_cfg in settings.voices.values():
+        if voice_cfg.lang_code in seen:
+            continue
+        seen.add(voice_cfg.lang_code)
+        for _chunk in engine.synthesize_span("ok", voice_cfg.lang_code, voice_cfg.voice):
+            pass
+    return len(seen)
+
+
+def run_server(host: str | None = None, port: int | None = None, *, warm: bool = True) -> None:
     from tagarela.config import load_settings
+    from tagarela.server.engine import Engine
 
     settings = load_settings()
     bind_host, bind_port = _resolve_bind(settings, host, port)
-    app = create_app(settings)
+    engine = Engine(settings)
+
+    if warm:
+        try:
+            warmed = _warm_engine(engine, settings)
+            print(f"warmed {warmed} pipeline(s) on {engine.device}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"warning: model warm-up failed ({exc}); first request may be slow")
+
+    app = create_app(settings, engine=engine)
     print("tagarela server ready")
 
     import uvicorn
@@ -349,13 +377,8 @@ def warmup_models() -> None:
 
     settings = load_settings()
     engine = Engine(settings)
-    warmed = 0
-    for language, voice_cfg in settings.voices.items():
-        print(f"warming {language} ({voice_cfg.voice})...")
-        for _chunk in engine.synthesize_span("ok", voice_cfg.lang_code, voice_cfg.voice):
-            pass
-        warmed += 1
-    print(f"warmed {warmed} language(s) on {engine.device}")
+    warmed = _warm_engine(engine, settings)
+    print(f"warmed {warmed} pipeline(s) on {engine.device}")
 
 
 __all__ = [

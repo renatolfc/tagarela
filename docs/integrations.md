@@ -13,6 +13,8 @@ tagarela is most effective when bound to system hotkeys, wired into your screen 
 
 Because tagarela detects the language of each sentence and switches voice automatically, a single tagarela voice reads mixed-language pages correctly &mdash; no per-voice language juggling in the client.
 
+Voice switching covers the languages configured in `[voices]` (Portuguese, English, French, Spanish, and Italian by default). Text in any other language &mdash; German, for instance &mdash; is read with the closest configured voice and will be mispronounced; see [Adding Languages](configuration.md#adding-languages).
+
 ### Setup
 
 1. Install the module config (included in `integrations/speech-dispatcher/`):
